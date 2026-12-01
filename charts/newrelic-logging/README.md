@@ -174,15 +174,25 @@ See [values.yaml](values.yaml) for the default values
 | `hostNetwork`                                                | Set the hostNetwork property for fluentbit pods.                                                                                                                                                                                                                                                                                                                                     |                                                                                 |
 | `enableLinux`                                                | Enable log collection from Linux containers. This is the default behavior. In case you are only interested of collecting logs from Windows containers, set this to `false`.                                                                                                                                                                                                          | `true`                                                                          |
 | `enableWindows`                                              | Enable log collection from Windows containers. Please refer to the [Windows support](#windows-support) section for more details.                                                                                                                                                                                                                                                     | `false`                                                                         |
-| `fluentBit.config.service`                                   | Contains fluent-bit.conf Service config                                                                                                                                                                                                                                                                                                                                              |                                                                                 |
-| `fluentBit.config.inputs`                                    | Contains fluent-bit.conf Inputs config                                                                                                                                                                                                                                                                                                                                               |                                                                                 |
-| `fluentBit.config.extraInputs`                               | Contains extra fluent-bit.conf Inputs config                                                                                                                                                                                                                                                                                                                                         |                                                                                 |
-| `fluentBit.config.filters`                                   | Contains fluent-bit.conf Filters config                                                                                                                                                                                                                                                                                                                                              |                                                                                 |
-| `fluentBit.config.extraFilters`                              | Contains extra fluent-bit.conf Filters config                                                                                                                                                                                                                                                                                                                                        |                                                                                 |
-| `fluentBit.config.lowDataModeFilters`                        | Contains fluent-bit.conf Filters config for lowDataMode                                                                                                                                                                                                                                                                                                                              |                                                                                 |
-| `fluentBit.config.outputs`                                   | Contains fluent-bit.conf Outputs config                                                                                                                                                                                                                                                                                                                                              |                                                                                 |
-| `fluentBit.config.extraOutputs`                              | Contains extra fluent-bit.conf Outputs config                                                                                                                                                                                                                                                                                                                                        |                                                                                 |
-| `fluentBit.config.parsers`                                   | Contains parsers.conf Parsers config                                                                                                                                                                                                                                                                                                                                                 |                                                                                 |
+| `fluentBit.configFormat`                                     | Format of the Fluent Bit config: `yaml` (the default) or `conf` (classic). It only applies when you have not changed `fluentBit.config` or `fluentBit.yamlConfig`. See [Fluent Bit configuration format](#fluent-bit-configuration-format). | |
+| `fluentBit.config.service`                                   | Fluent Bit `service` settings in the classic format (`fluent-bit.conf`). The default is in `values.yaml`. | |
+| `fluentBit.config.inputs`                                    | Fluent Bit inputs in the classic format (`fluent-bit.conf`). The default is in `values.yaml`. | |
+| `fluentBit.config.filters`                                   | Fluent Bit filters in the classic format (`fluent-bit.conf`). The default is in `values.yaml`. | |
+| `fluentBit.config.lowDataModeFilters`                        | Fluent Bit filters used when `lowDataMode` is on in the classic format (`fluent-bit.conf`). The default is in `values.yaml`. | |
+| `fluentBit.config.outputs`                                   | Fluent Bit outputs in the classic format (`fluent-bit.conf`). The default is in `values.yaml`. | |
+| `fluentBit.config.extraInputs`                               | Extra inputs, added after `inputs`. Classic format. | |
+| `fluentBit.config.extraFilters`                              | Extra filters, added after `filters`. Classic format. | |
+| `fluentBit.config.extraOutputs`                              | Extra outputs, added after `outputs`. Classic format. | |
+| `fluentBit.config.parsers`                                   | Parsers. Classic format. | |
+| `fluentBit.yamlConfig.service`                               | Fluent Bit `service` settings in YAML (`fluent-bit.yaml`). The default is in `values.yaml`. | |
+| `fluentBit.yamlConfig.inputs`                                | Fluent Bit inputs in YAML (`fluent-bit.yaml`). The default is in `values.yaml`. | |
+| `fluentBit.yamlConfig.filters`                               | Fluent Bit filters in YAML (`fluent-bit.yaml`). The default is in `values.yaml`. | |
+| `fluentBit.yamlConfig.lowDataModeFilters`                    | Fluent Bit filters used when `lowDataMode` is on in YAML (`fluent-bit.yaml`). The default is in `values.yaml`. | |
+| `fluentBit.yamlConfig.outputs`                               | Fluent Bit outputs in YAML (`fluent-bit.yaml`). The default is in `values.yaml`. | |
+| `fluentBit.yamlConfig.extraInputs`                           | Extra inputs, added after `inputs`. YAML. | |
+| `fluentBit.yamlConfig.extraFilters`                          | Extra filters, added after `filters`. YAML. | |
+| `fluentBit.yamlConfig.extraOutputs`                          | Extra outputs, added after `outputs`. YAML. | |
+| `fluentBit.yamlConfig.parsers`                               | Parsers. YAML. | |
 | `fluentBit.retryLimit`                                       | Amount of times to retry sending a given batch of logs to New Relic. This prevents data loss if there is a temporary network disruption, if a request to the Logs API is lost or when receiving a recoverable HTTP response. Set it to "False" for unlimited retries.                                                                                                                | 5                                                                               |
 | `fluentBit.sendMetrics`                                      | Enable the collection of newrelic-fluent-bit-output internal plugin metrics. See [this documentation page](https://docs.newrelic.com/docs/logs/forward-logs/kubernetes-plugin-log-forwarding/#troubleshoot-installation) for more details.                                                                                                                                           | `false`                                                                         |
 | `fluentBit.fluentBitMetrics`                                 | Controls sending Fluent Bit metrics to New Relic. Allowed values: `none`, `basic`, `advanced`. `none`: No metrics sent. `basic`: Only build info metric sent. `advanced`: All metrics sent at 1 minute intervals. Default is `basic`.                                                                                                                                                | `basic`                                                                         |
@@ -294,6 +304,65 @@ fluentBit:
            caBundleFile   /proxyConfig/caBundleFile.pem
 ```
 
+
+
+### Fluent Bit configuration format
+
+The chart renders the Fluent Bit configuration as YAML (`fluent-bit.yaml` and `parsers.yaml`) by default. Fluent Bit deprecates its classic `.conf` format at the end of 2026.
+
+There is one set of values per format, and each block has its chart default in `values.yaml`. You change a block by setting the same key.
+
+| Format | Values | Files |
+| --- | --- | --- |
+| Classic | `fluentBit.config.*`, the same keys as in older chart versions | `fluent-bit.conf`, `parsers.conf` |
+| YAML | `fluentBit.yamlConfig.*` | `fluent-bit.yaml`, `parsers.yaml` |
+
+What you changed decides the format. `fluentBit.configFormat` (`yaml` or `conf`) only decides when you changed nothing.
+
+| What you changed | `fluentBit.configFormat` | Rendered config |
+| --- | --- | --- |
+| Nothing | `yaml` (default) | YAML |
+| Nothing | `conf` | Classic defaults, with a deprecation warning |
+| Blocks in `fluentBit.config` | any | Classic, with a deprecation warning that names the blocks. Blocks you did not change use the classic defaults, the same as older chart versions. |
+| Blocks in `fluentBit.yamlConfig` | any | YAML. With `conf`, the notes say that `configFormat` is ignored. |
+| Blocks in both | any | The render fails and names the blocks: Fluent Bit cannot mix both formats in one config |
+
+The chart compares each default block with the default it ships. A block you copied without changing counts as unchanged, and any edit counts as a change.
+
+The render also fails for any other value of `fluentBit.configFormat`, for a block that is not a string, and for classic text in `fluentBit.yamlConfig`.
+
+If you upgrade from an older chart version with `helm upgrade --reuse-values`, Helm reuses your old saved values, which do not have the YAML defaults. The chart then stays on classic and says so in the notes. Run `helm upgrade` without `--reuse-values` to move to YAML.
+
+If the YAML config causes a problem in your cluster, set `fluentBit.configFormat: conf` and run `helm upgrade` again. You can also run `helm rollback`. If you changed blocks in `fluentBit.yamlConfig`, `configFormat` is ignored: remove those changes to go back to classic. A new chart release does not change clusters that already upgraded, so this is a manual step for you.
+
+If you go back to a chart version older than 1.45.0, remove any changes in `fluentBit.yamlConfig` first. Older versions only understand the classic format.
+
+The chart has no YAML `includes:` key. If you need to include other files, use the classic format with `@INCLUDE`.
+
+Your classic changes in `fluentBit.config` keep working for now. To migrate, move each change to `fluentBit.yamlConfig` in YAML and keep the New Relic output plugin keys all lowercase (`licensekey`, `sendmetrics`, `lowdatamode`):
+
+```yaml
+# Classic
+fluentBit:
+  config:
+    extraFilters: |
+      [FILTER]
+          Name     grep
+          Match    *
+          Exclude  log lvl=debug*
+```
+
+```yaml
+# YAML
+fluentBit:
+  yamlConfig:
+    extraFilters: |
+      - name: grep
+        match: '*'
+        exclude: log lvl=debug*
+```
+
+Fluent Bit 3.2 or newer is required for YAML. The chart image ships a newer version, so this only matters if you override `image.tag` with an older one.
 
 ## Windows support
 
