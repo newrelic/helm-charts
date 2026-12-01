@@ -311,6 +311,27 @@ spec:
           - name: KEEP_FILE_LOG_FOR_ENTITY_REGEX
             value: {{ .Values.logDataFilters.applicationLogReporting.keepFileEntityRegex | quote }}
           {{- end }}
+          {{- /* Env names/JSON keys must match ExportConfigToEnv in env.cc; the agent skips the YAML in k8s. */}}
+          {{- $tlsEntries := list }}
+          {{- range $proto := list "tcp" "udp" "http" }}
+          {{- $r := index $.Values.logDataFilters (printf "%sLogReporting" $proto) }}
+          {{- if and $r $r.enabled $r.addresses }}
+          {{- $addrs := list }}
+          {{- range $r.addresses }}
+          {{- $addrs = append $addrs .address }}
+          {{- /* Enabled entries with empty paths are kept so the listener refuses to start instead of going plaintext. */}}
+          {{- if and (ne $proto "udp") .tls .tls.enabled }}
+          {{- $tlsEntries = append $tlsEntries (dict "protocol" $proto "address" .address "cert_file" (.tls.certFile | default "") "key_file" (.tls.keyFile | default "")) }}
+          {{- end }}
+          {{- end }}
+          - name: LOG_{{ upper $proto }}_LISTEN_ADDRESSES
+            value: {{ join "," $addrs | quote }}
+          {{- end }}
+          {{- end }}
+          {{- if $tlsEntries }}
+          - name: LOG_TLS_CONFIG
+            value: {{ toJson $tlsEntries | quote }}
+          {{- end }}
           {{- end }}
 
           # DEPRECATED: The following environment variables are deprecated and kept for backward compatibility.
@@ -349,6 +370,11 @@ spec:
             mountPath: /etc/otlp-tls
             readOnly: true
           {{- end }}
+          {{- if .Values.logDataFilters.networkLogTlsSecret }}
+          - name: network-log-tls
+            mountPath: /etc/nr-ebpf/tls
+            readOnly: true
+          {{- end }}
       dnsPolicy: ClusterFirstWithHostNet
       hostNetwork: true
       hostPID: true
@@ -380,6 +406,11 @@ spec:
           items:
           - key: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
             path: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
+      {{- end }}
+      {{- if .Values.logDataFilters.networkLogTlsSecret }}
+      - name: network-log-tls
+        secret:
+          secretName: {{ .Values.logDataFilters.networkLogTlsSecret }}
       {{- end }}
       {{- with include "newrelic.common.nodeSelector" . }}
       nodeSelector:

@@ -1,0 +1,147 @@
+suite: network log listener env
+templates:
+  - templates/nr-ebpf-agent-daemonset.yaml
+  - templates/secrets.yaml
+release:
+  name: my-release
+  namespace: my-namespace
+
+tests:
+  - it: renders no listener env by default
+    set: &base
+      cluster: test-cluster
+      licenseKey: test-license-key
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: LOG_TCP_LISTEN_ADDRESSES
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: LOG_UDP_LISTEN_ADDRESSES
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: LOG_HTTP_LISTEN_ADDRESSES
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: LOG_TLS_CONFIG
+
+  - it: joins enabled addresses with commas
+    set:
+      <<: *base
+      logDataFilters:
+        tcpLogReporting:
+          enabled: true
+          addresses:
+            - address: "127.0.0.1:514"
+            - address: "10.0.0.5:6514"
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: LOG_TCP_LISTEN_ADDRESSES
+            value: "127.0.0.1:514,10.0.0.5:6514"
+
+  - it: ignores addresses when the protocol is disabled
+    set:
+      <<: *base
+      logDataFilters:
+        httpLogReporting:
+          enabled: false
+          addresses:
+            - address: "127.0.0.1:8080"
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: LOG_HTTP_LISTEN_ADDRESSES
+
+  - it: builds LOG_TLS_CONFIG from tls-enabled tcp and http addresses only
+    set:
+      <<: *base
+      logDataFilters:
+        tcpLogReporting:
+          enabled: true
+          addresses:
+            - address: "127.0.0.1:514"
+            - address: "10.0.0.5:6514"
+              tls: {enabled: true, certFile: /c.crt, keyFile: /c.key}
+        httpLogReporting:
+          enabled: true
+          addresses:
+            - address: "10.0.0.5:8443"
+              tls: {enabled: true, certFile: /h.crt, keyFile: /h.key}
+        udpLogReporting:
+          enabled: true
+          addresses:
+            - address: "127.0.0.1:515"
+              tls: {enabled: true, certFile: /u.crt, keyFile: /u.key}
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: LOG_TLS_CONFIG
+            value: '[{"address":"10.0.0.5:6514","cert_file":"/c.crt","key_file":"/c.key","protocol":"tcp"},{"address":"10.0.0.5:8443","cert_file":"/h.crt","key_file":"/h.key","protocol":"http"}]'
+
+  - it: keeps a tls-enabled entry with empty paths so the listener fails closed
+    set:
+      <<: *base
+      logDataFilters:
+        tcpLogReporting:
+          enabled: true
+          addresses:
+            - address: "10.0.0.5:6514"
+              tls: {enabled: true}
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: LOG_TLS_CONFIG
+            value: '[{"address":"10.0.0.5:6514","cert_file":"","key_file":"","protocol":"tcp"}]'
+
+  - it: mounts the tls secret read-only when networkLogTlsSecret is set
+    set:
+      <<: *base
+      logDataFilters:
+        networkLogTlsSecret: syslog-tls
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: network-log-tls
+            mountPath: /etc/nr-ebpf/tls
+            readOnly: true
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.volumes
+          content:
+            name: network-log-tls
+            secret:
+              secretName: syslog-tls
+
+  - it: mounts no tls secret by default
+    set: *base
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.volumes
+          any: true
+          content:
+            name: network-log-tls

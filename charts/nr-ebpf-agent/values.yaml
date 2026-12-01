@@ -203,6 +203,47 @@ logDataFilters:
     # Default is 10000. Setting to 0 will disable.
     maxSamplesPerMinute: 10000
 
+  # -- Receive logs sent over TCP/UDP/HTTP, replacing a separate OTel/Fluent Bit collector.
+  # Each protocol is a list of entries with an "address": "<ip>:<port>" (IPv4, or bracketed IPv6
+  # like "[::1]:514"). The IP is required. Senders are matched on the exact ip:port they connect
+  # to, so "127.0.0.1:514" and "[::1]:514" are separate entries and "0.0.0.0" is not a wildcard.
+  #
+  # The agent starts a listener on each address. An address that cannot start (port already in
+  # use, unreadable certificate) is skipped with a warning, and its traffic is still captured. If
+  # no address can start, the listener exits and is not restarted.
+  #
+  # TCP and HTTP take an optional per-address tls block (enabled defaults to false). With
+  # enabled: true, certFile and keyFile (PEM paths) are both required; if either is empty no
+  # listener starts, so an address never falls back to plaintext. UDP has no tls (no DTLS).
+  # -- Name of a Kubernetes secret holding the PEM cert/key files for the tls blocks below. Every key is
+  # mounted read-only as a file under /etc/nr-ebpf/tls, so certFile/keyFile must be /etc/nr-ebpf/tls/<key>.
+  networkLogTlsSecret: ""
+  tcpLogReporting:
+    # -- Enable the TCP log listeners (e.g. syslog-over-TCP)
+    enabled: false
+    addresses: []
+    #   - address: "127.0.0.1:514"     # plaintext
+    #   - address: "10.0.0.5:6514"     # TLS on this address only
+    #     tls:
+    #       enabled: true
+    #       certFile: /etc/nr-ebpf/tls/syslog.crt
+    #       keyFile: /etc/nr-ebpf/tls/syslog.key
+  httpLogReporting:
+    # -- Enable the HTTP log listeners. Only the POST request body is used as the log message;
+    # chunked Transfer-Encoding is not supported. Addresses and tls work as for TCP.
+    enabled: false
+    addresses: []
+    #   - address: "127.0.0.1:514"     # plaintext
+    #   - address: "10.0.0.5:6514"     # TLS on this address only
+    #     tls:
+    #       enabled: true
+    #       certFile: /etc/nr-ebpf/tls/syslog.crt
+    #       keyFile: /etc/nr-ebpf/tls/syslog.key
+  udpLogReporting:
+    # -- Enable the UDP log listeners (e.g. syslog-over-UDP)
+    enabled: false
+    addresses: []
+
 # The protocols to enable for tracing in the socket_tracer. There is an ability to configure span export if it is enabled.
 # Each protocol has the flexibility to selectively enable the type of OTLP data to export.
 # Metrics are sent by default when a protocol is enabled and it supports metrics. Note: AMQP, Kafka, DNS do not report metrics.
