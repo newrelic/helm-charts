@@ -109,26 +109,27 @@ spec:
               protocol: TCP
           livenessProbe:
             # /health/status returns 503 while a config reload drains and restarts the
-            # pipelines. Allow longer than PCG's 60s reload watchdog so a slow but healthy
-            # drain is not killed; readiness still takes the pod out of the Service.
-            failureThreshold: 15
+            # pipelines. failureThreshold x periodSeconds (7 x 10s = 70s) must stay above
+            # PCG's 60s reload watchdog so a slow but healthy drain is not killed; readiness
+            # still takes the pod out of the Service.
             httpGet:
               path: /health/status
               port: {{ .Values.ports.healthHttp }}
               scheme: HTTP
-            initialDelaySeconds: 5
-            periodSeconds: 5
+            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
             successThreshold: 1
-            timeoutSeconds: 1
+            failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
           readinessProbe:
             httpGet:
               path: /health/status
               port: {{ .Values.ports.healthHttp }}
-            initialDelaySeconds: 5
-            periodSeconds: 5
-            timeoutSeconds: 1
+            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
             successThreshold: 1
-            failureThreshold: 3
+            failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
           volumeMounts:
             - name: deployment-config
               mountPath: /config

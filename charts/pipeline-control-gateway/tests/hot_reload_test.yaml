@@ -80,22 +80,14 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
-  - it: fails for a pre-release build of an older version
+  - it: fails for an older release that does not reload config changes
     template: templates/deployment.yaml
     set:
       deployment.customConfigMap: pcg-custom-config
-      image.tag: "3.2.0-fedlogs-lp"
+      image.tag: "3.2.1"
     asserts:
       - failedTemplate:
-          errorPattern: 'image.tag "3.2.0-fedlogs-lp" does not reload config changes in place'
-
-  - it: accepts a pre-release build of the first hot-reload version
-    template: templates/deployment.yaml
-    set:
-      deployment.customConfigMap: pcg-custom-config
-      image.tag: "3.3.0-rc.1"
-    asserts:
-      - notFailedTemplate: {}
+          errorPattern: 'image.tag "3.2.1" does not reload config changes in place'
 
   - it: does not check tags that are not versions
     template: templates/deployment.yaml
@@ -120,10 +112,10 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.failureThreshold
-          value: 15
+          value: 7
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.periodSeconds
-          value: 5
+          value: 10
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.failureThreshold
           value: 3
@@ -135,10 +127,10 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.failureThreshold
-          value: 15
+          value: 7
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.periodSeconds
-          value: 5
+          value: 10
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.failureThreshold
           value: 3

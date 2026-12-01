@@ -4,7 +4,7 @@ pipeline in place. Images older than the first release with this behaviour never
 up a change, and nothing else in this chart restarts the pod for them. Fail rather than
 render a deployment that silently ignores config updates.
 
-Every semver tag is checked, pre-releases included: 3.3.0-rc.1 passes, 3.2.0-fedlogs
+Every semver tag is checked, pre-releases included: 3.3.0 passes, 3.2.1
 does not. Other tags (digests, branch builds) are the user's responsibility.
 */ -}}
 {{- define "nrKubernetesOtel.hotReload.minImageVersion" -}}

@@ -71,6 +71,24 @@ ports:
   prometheus: 8888
 
 
+# -- Liveness probe on `/health/status`, applied to the deployment and the daemonset. A failing liveness probe restarts the container
+# and loses its in-memory data. The container restarts after `failureThreshold` consecutive failures: 7 x 10s = 70s, which must stay
+# above PCG's 60s config-reload watchdog so a slow but healthy reload is not interrupted by the kubelet first.
+# @default -- See `values.yaml`
+livenessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 7
+
+# -- Readiness probe on `/health/status`, applied to the deployment and the daemonset. A failing probe only removes the pod from the Service.
+# @default -- See `values.yaml`
+readinessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+
 image:
   # -- OTel collector image to be deployed. You can use your own collector as long it accomplish the following requirements mentioned below.
   repository: newrelic/pipeline-control-gateway
