@@ -105,6 +105,8 @@ fluentBit:
         claim: {}
 
 
+  # Classic (.conf) configuration. The chart renders YAML by default (see configFormat and yamlConfig below).
+  # These blocks are used when you change one of them, or when configFormat is "conf".
   # New Relic default configuration for fluent-bit.conf (service, inputs, filters, outputs)
   # and parsers.conf (parsers). The configuration below is not configured for lowDataMode and will
   # send all attributes.  If custom configuration is required, update these variables.
@@ -219,6 +221,116 @@ fluentBit:
 #          Time_Format  %Y-%m-%dT%H:%M:%S.%L
 #          Time_Keep    On
 
+  # Fluent Bit configuration format: "yaml" (the default) or "conf" (classic).
+  # Your own configuration decides first. If you changed any block in fluentBit.config (the classic
+  # configuration above), the chart keeps using classic. If you changed any block in fluentBit.yamlConfig,
+  # it uses YAML. Changing blocks in both fails the render. configFormat only decides when you changed nothing.
+  # Set it to "conf" to go back to the classic defaults.
+  configFormat: yaml
+
+  # YAML configuration, used when configFormat is "yaml". It renders fluent-bit.yaml and parsers.yaml with
+  # New Relic's defaults, which send all attributes (lowDataMode uses `lowDataModeFilters`).
+  # Replace a block to override it, or add to the pipeline with the extra* values.
+  # - `service` is the content of the top-level `service:` map.
+  # - The other blocks are YAML list items (each starting with `- name: ...`) in `pipeline.inputs|filters|outputs`.
+  # - `parsers` are YAML list items added to `parsers:` in parsers.yaml.
+  # - New Relic output plugin keys must be all lowercase (`licensekey`, `sendmetrics`, `lowdatamode`).
+  yamlConfig:
+    service: |
+      flush: 1
+      log_level: ${LOG_LEVEL}
+      daemon: off
+      parsers_file: parsers.yaml
+      http_server: on
+      # Listening on :: binds a dual-stack socket, so the health check
+      # (and liveness probe) works on IPv4-only, IPv6-only, and dual-stack clusters.
+      http_listen: '::'
+      http_port: 2020
+      health_check: on
+    inputs: |
+      - name: tail
+        alias: pod-logs-tailer
+        tag: kube.*
+        path: ${PATH}
+        multiline.parser: ${LOG_PARSER}
+        db: ${FB_DB}
+        mem_buf_limit: 7MB
+        skip_long_lines: on
+        refresh_interval: 10
+    filters: |
+      - name: kubernetes
+        alias: kubernetes-enricher
+        match: kube.*
+        # We need the full DNS suffix as Windows only supports resolving names with this suffix
+        # See: https://kubernetes.io/docs/setup/production-environment/windows/intro-windows-in-kubernetes/#dns-limitations
+        kube_url: https://kubernetes.default.svc.cluster.local:443
+        buffer_size: ${K8S_BUFFER_SIZE}
+        k8s-logging.exclude: ${K8S_LOGGING_EXCLUDE}
+      - name: record_modifier
+        alias: node-attributes-enricher
+        match: '*'
+        record:
+          - cluster_name "${CLUSTER_NAME}"
+    lowDataModeFilters: |
+      - name: kubernetes
+        match: kube.*
+        alias: kubernetes-enricher
+        # We need the full DNS suffix as Windows only supports resolving names with this suffix
+        # See: https://kubernetes.io/docs/setup/production-environment/windows/intro-windows-in-kubernetes/#dns-limitations
+        kube_url: https://kubernetes.default.svc.cluster.local:443
+        buffer_size: ${K8S_BUFFER_SIZE}
+        k8s-logging.exclude: ${K8S_LOGGING_EXCLUDE}
+        labels: off
+        annotations: off
+      - name: nest
+        match: '*'
+        alias: kubernetes-attribute-lifter
+        operation: lift
+        nested_under: kubernetes
+      - name: record_modifier
+        match: '*'
+        alias: node-attributes-enricher-filter
+        record:
+          - cluster_name "${CLUSTER_NAME}"
+        allowlist_key:
+          - container_name
+          - namespace_name
+          - pod_name
+          - stream
+          - message
+          - log
+    outputs: |
+      # The New Relic output plugin keys must be all lowercase in YAML: Fluent Bit rewrites
+      # camelCase keys to snake_case before the plugin reads them, so `licenseKey` would be
+      # read as `license_key` and not found.
+      - name: newrelic
+        match: '*'
+        alias: newrelic-logs-forwarder
+        licensekey: ${LICENSE_KEY}
+        endpoint: ${ENDPOINT}
+        lowdatamode: ${LOW_DATA_MODE}
+        sendmetrics: ${SEND_OUTPUT_PLUGIN_METRICS}
+        retry_limit: ${RETRY_LIMIT}
+
+    # extraInputs: |
+    #   - name: dummy
+    #     tag: dummy.log
+
+    # extraFilters: |
+    #   - name: grep
+    #     match: '*'
+    #     exclude: log lvl=debug*
+
+    # extraOutputs: |
+    #   - name: "null"
+    #     match: '*'
+
+    # parsers: |
+    #   - name: my_custom_parser
+    #     format: json
+    #     time_key: time
+    #     time_format: "%Y-%m-%dT%H:%M:%S.%L"
+    #     time_keep: on
 
 image:
   repository: newrelic/newrelic-fluentbit-output
