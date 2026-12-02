@@ -182,10 +182,12 @@ spec:
           {{- else if hasKey .Values "logReporting" }}
             value: "{{ .Values.logReporting }}"
           {{- else }}
-            value: "false"
+            value: "auto"
           {{- end }}
           - name: ENABLE_AGENT_METADATA_REPORTING
             value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
+          - name: HIGH_SECURITY_MODE
+            value: "{{ .Values.highSecurityMode | default false }}"
           - name: AI_MONITORING_ENABLED
             value: "{{ if .Values.ai_monitoring }}{{ .Values.ai_monitoring.enabled | default false }}{{ else }}false{{ end }}"
           - name: AI_MONITORING_SAMPLING_LATENCY
@@ -202,6 +204,14 @@ spec:
           {{- end }}
           - name: HTTP_BODY_LIMIT_BYTES
             value: "{{ .Values.httpBodyLimitBytes }}"
+          {{- if hasKey .Values.protocols.websocket "includeServerLocalPort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_SERVER_LOCAL_PORT
+            value: "{{ .Values.protocols.websocket.includeServerLocalPort }}"
+          {{- end }}
+          {{- if hasKey .Values.protocols.websocket "includeClientRemotePort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_CLIENT_REMOTE_PORT
+            value: "{{ .Values.protocols.websocket.includeClientRemotePort }}"
+          {{- end }}
 
           {{- if or .Values.otlpProxy.host .Values.otlpProxy.url }}
           {{- if .Values.otlpProxy.host }}
