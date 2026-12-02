@@ -177,3 +177,33 @@ straight to New Relic. Emit at column 0; call with `| nindent <n>`.
   value: {{ . | quote }}
 {{- end }}
 {{- end -}}
+
+{{/*
+OHI / discovery config injection (minimal). extraConfig is a merge-delta spliced into the
+per-node collector config. Helpers take { "ctx": $, "roleKey": "sidecar" }.
+*/}}
+
+{{/* extraConfig section (receivers|processors|extensions|pipelines) as YAML, or empty. Needs a "section" key. */}}
+{{- define "nr-ebpf-agent.nrdot.extraConfig.section" -}}
+{{- $v := dig .roleKey "configMap" "extraConfig" .section dict .ctx.Values.nrdotCollector -}}
+{{- if $v }}{{ toYaml $v }}{{ end -}}
+{{- end -}}
+
+{{/*
+Every key of extraConfig.extensions, as a leading-comma CSV (", a, b") appended to the base
+[health_check] list. Keys are a MAP so separate -f fragments merge instead of replacing a list.
+*/}}
+{{- define "nr-ebpf-agent.nrdot.extraConfig.serviceExtensionsCsv" -}}
+{{- $ec := dig .roleKey "configMap" "extraConfig" dict .ctx.Values.nrdotCollector -}}
+{{- range $k := (keys (dig "extensions" dict $ec) | sortAlpha) }}{{- if ne $k "health_check" }}, {{ $k }}{{ end }}{{- end -}}
+{{- end -}}
+
+{{/* envFrom: one optional secretRef per key of extraEnvFromSecrets (map, so fragments merge). */}}
+{{- define "nr-ebpf-agent.nrdot.envFrom" -}}
+{{- $sm := dig .roleKey "extraEnvFromSecrets" dict .ctx.Values.nrdotCollector -}}
+{{- $ef := list -}}
+{{- range $n := (keys $sm | sortAlpha) }}
+{{- $ef = append $ef (dict "secretRef" (dict "name" $n "optional" true)) -}}
+{{- end -}}
+{{- if $ef }}{{ toYaml $ef }}{{ end -}}
+{{- end -}}

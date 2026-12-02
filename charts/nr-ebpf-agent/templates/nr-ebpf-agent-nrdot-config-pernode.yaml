@@ -16,6 +16,9 @@ metadata:
 data:
   pernode.yaml: |
     receivers:
+      {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "receivers")) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       {{- if $otlp.enabled }}
       # OTLP from the eBPF agent (hostNetwork, on loopback) and from OBI, the profiler and other
       # pods via the per-node Service (which forwards to the node IP, hence 0.0.0.0). Resource
@@ -322,6 +325,9 @@ data:
     #              regex: ${env:K8S_NODE_NAME}
     #              action: keep
     processors:
+      {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "processors")) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       # --- host_metrics processors (mirror the ebpf-host VM recipe) ---
       metrics_transform/host:
         transforms:
@@ -790,6 +796,9 @@ data:
         send_batch_max_size: 1000
         timeout: {{ .Values.nrdotCollector.collectionInterval }}
     extensions:
+      {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "extensions")) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       health_check:
         endpoint: 0.0.0.0:13133
       {{- if $sid.enabled }}
@@ -844,8 +853,11 @@ data:
         compression: gzip
     {{- end }}
     service:
-      extensions: [health_check{{ if $sid.enabled }}, nrserviceid{{ end }}]
+      extensions: [health_check{{ if $sid.enabled }}, nrserviceid{{ end }}{{ include "nr-ebpf-agent.nrdot.extraConfig.serviceExtensionsCsv" (dict "ctx" $ "roleKey" "sidecar") }}]
       pipelines:
+        {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "pipelines")) }}
+        {{- . | nindent 8 }}
+        {{- end }}
         # Node-scoped (no namespace): always the default account.
         metrics/host:
           receivers: [host_metrics]
