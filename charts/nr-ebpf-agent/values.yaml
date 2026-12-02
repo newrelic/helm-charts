@@ -62,15 +62,3 @@ kubernetesClusterDomain: cluster.local
 # Example: namespaceLicenseKeys: { team-a: "NRAK-aaa", team-b: "NRAK-bbb" }
 namespaceLicenseKeys: {}
 
-# eBPF-infra stand-down: when a traditional New Relic infrastructure agent
-# (nri-kubernetes / newrelic-infrastructure DaemonSet or Deployment) exists anywhere in the
-# cluster, this chart stops reporting infra so the two never double-collect. A detect-infra
-# init container in each pod decides once, at pod start, from one cluster-wide K8s API read:
-# the eBPF agent then runs with REPORT_INFRA=false, the per-node collector keeps only its OTLP
-# pipelines (OBI, profiler), and the cluster and control-plane collectors load a no-op config.
-# The decision is not re-evaluated until the pods restart.
-infraDetection:
-  # -- Turn the stand-down on. Adds the init containers and cluster-wide list on DaemonSets and Deployments.
-  enabled: true
-  # -- Decision when the K8s API is unreachable or RBAC-denied: "report" or "suppress".
-  onError: report

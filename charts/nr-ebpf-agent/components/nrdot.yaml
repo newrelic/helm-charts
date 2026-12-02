@@ -28,6 +28,26 @@
 infra:
   enabled: false
 
+# eBPF-infra stand-down (eBPF agent and nrdot collectors): if a traditional infra agent
+# (nri-kubernetes / newrelic-infrastructure) runs anywhere in the cluster, this chart reports
+# no infra. Each pod decides at start; the watcher in the cluster collector pod re-checks and
+# restarts pods that decided otherwise. See _infra_detection.tpl.
+infraDetection:
+  # -- Turn the stand-down on. Adds the init containers and cluster-wide list on DaemonSets and Deployments.
+  enabled: true
+  # -- Decision when the K8s API is unreachable or RBAC-denied: "report" or "suppress".
+  onError: report
+  watcher:
+    # -- Seconds between re-checks. A change is confirmed 60 s later before any restart. 0 turns the watcher off.
+    intervalSeconds: 300
+    # -- infra-watcher container resources.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
 nrdotCollector:
   goGC: 30
   kubectlImage:
@@ -186,4 +206,11 @@ nrdotCollector:
     # only needs one schedulable node, so it does NOT inherit the tolerate-all default.
     # Set this only if every node in your cluster is tainted (e.g. dedicated node pools).
     tolerations: []
+    # The cluster collector has its own ServiceAccount, `<release>-nr-ebpf-agent-nrdot-cluster`,
+    # so the infra-watcher's restart permission never reaches the agent's. It doesn't follow
+    # `serviceAccount.create`, which covers only the agent's.
+    serviceAccount:
+      # -- Create the cluster collector's ServiceAccount. Set false only if you pre-create it;
+      # the chart still creates its roles and bindings.
+      create: true
 

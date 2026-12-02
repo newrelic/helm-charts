@@ -3,7 +3,9 @@ eBPF-infra stand-down (infraDetection). Before each workload's main container st
 detect-infra script (a detect-infra init container; inside nrdot-get-allocatable on the
 per-node collector) makes one cluster-wide K8s API read and writes "report" or "suppress".
 On "suppress" the eBPF agent runs with REPORT_INFRA=false and the nrdot collectors load a
-config without their infra pipelines.
+config without their infra pipelines. The infra-watcher sidecar in the cluster collector pod
+repeats the read and restarts the workloads whose pods decided otherwise, so installing or
+removing classic infra later takes effect without a chart upgrade.
 */}}
 
 {{/* The agent reads the decision only when its REPORT_INFRA is not already "false". */}}
@@ -18,6 +20,30 @@ config without their infra pipelines.
 {{/* Gates the shared ConfigMap and the RBAC rule. */}}
 {{- define "nr-ebpf-agent.infraDetection.any" -}}
 {{- if or (include "nr-ebpf-agent.infraDetection.agent" .) (include "nr-ebpf-agent.infraDetection.nrdot" .) -}}true{{- end -}}
+{{- end -}}
+
+{{/* The watcher lives in the cluster collector pod, so it needs the nrdot collector. */}}
+{{- define "nr-ebpf-agent.infraDetection.watch" -}}
+{{- $w := (default dict (default dict .Values.infraDetection).watcher) -}}
+{{- if and (include "nr-ebpf-agent.infraDetection.nrdot" .) (gt (int (default 0 $w.intervalSeconds)) 0) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Workloads that run detection, as "<kind>/<name>=<pod app label>=<init container>" separated by
+spaces. The cluster collector Deployment comes last: restarting it restarts the watcher.
+*/}}
+{{- define "nr-ebpf-agent.infraDetection.watchedWorkloads" -}}
+{{- $fullname := include "nr-ebpf-agent.fullname" . -}}
+{{- $w := list -}}
+{{- if (include "nr-ebpf-agent.infraDetection.agent" .) -}}
+{{- $w = append $w "daemonset/nr-ebpf-agent=nr-ebpf-agent=detect-infra" -}}
+{{- end -}}
+{{- $w = append $w (printf "daemonset/%s-nrdot-pernode=nr-ebpf-agent-nrdot-pernode=nrdot-get-allocatable" $fullname) -}}
+{{- if (include "nr-ebpf-agent.controlPlane.shouldScrape" .) -}}
+{{- $w = append $w (printf "daemonset/%s-nrdot-controlplane=nr-ebpf-agent-nrdot-controlplane=detect-infra" $fullname) -}}
+{{- end -}}
+{{- $w = append $w (printf "deployment/%s-nrdot-cluster=nr-ebpf-agent-nrdot-cluster=detect-infra" $fullname) -}}
+{{- join " " $w -}}
 {{- end -}}
 
 {{/*

@@ -115,6 +115,13 @@ nrdot cluster config name (Deployment).
 {{- end -}}
 
 {{/*
+nrdot cluster collector ServiceAccount name (Deployment).
+*/}}
+{{- define "nr-ebpf-agent.nrdot.clusterServiceAccountName" -}}
+{{- printf "%s-nrdot-cluster" (include "nr-ebpf-agent.fullname" .) -}}
+{{- end -}}
+
+{{/*
 nrdot control-plane config name (control-plane DaemonSet).
 */}}
 {{- define "nr-ebpf-agent.nrdot.configName.controlplane" -}}

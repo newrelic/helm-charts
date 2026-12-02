@@ -1,0 +1,191 @@
+suite: infraDetection infra-watcher
+templates:
+  - templates/nr-ebpf-agent-infra-detect-configmap.yaml
+  - templates/nr-ebpf-agent-nrdot-deployment.yaml
+  - templates/nr-ebpf-agent-rbac.yaml
+  - templates/nr-ebpf-agent-service-account.yaml
+  - templates/nr-ebpf-agent-nrdot-config-cluster.yaml
+  - templates/secrets.yaml
+release:
+  name: my-release
+  namespace: my-namespace
+
+defaults: &on
+  licenseKey: test-key
+  cluster: test-cluster
+  infra:
+    enabled: true
+
+tests:
+  - it: renders no watcher or cluster ServiceAccount by default (APM only)
+    set:
+      licenseKey: test-key
+      cluster: test-cluster
+    asserts:
+      - template: templates/nr-ebpf-agent-infra-detect-configmap.yaml
+        hasDocuments:
+          count: 0
+      - template: templates/nr-ebpf-agent-service-account.yaml
+        hasDocuments:
+          count: 1
+      - template: templates/nr-ebpf-agent-rbac.yaml
+        hasDocuments:
+          count: 2
+
+  - it: runs the infra-watcher in the cluster collector pod under its own ServiceAccount
+    set:
+      <<: *on
+    asserts:
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        equal:
+          path: spec.template.spec.serviceAccountName
+          value: my-release-nr-ebpf-agent-nrdot-cluster
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        equal:
+          path: spec.template.spec.containers[1].name
+          value: infra-watcher
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: WATCH_INTERVAL
+            value: "300"
+      # The cluster Deployment must come last: restarting it restarts the watcher.
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: WORKLOADS
+            value: >-
+              daemonset/nr-ebpf-agent=nr-ebpf-agent=detect-infra
+              daemonset/my-release-nr-ebpf-agent-nrdot-pernode=nr-ebpf-agent-nrdot-pernode=nrdot-get-allocatable
+              daemonset/my-release-nr-ebpf-agent-nrdot-controlplane=nr-ebpf-agent-nrdot-controlplane=detect-infra
+              deployment/my-release-nr-ebpf-agent-nrdot-cluster=nr-ebpf-agent-nrdot-cluster=detect-infra
+      - template: templates/nr-ebpf-agent-infra-detect-configmap.yaml
+        exists:
+          path: data["infra-watcher.sh"]
+
+  - it: binds the cluster ServiceAccount to the shared ClusterRole and alone to the patch Role
+    set:
+      <<: *on
+    asserts:
+      - template: templates/nr-ebpf-agent-rbac.yaml
+        documentSelector:
+          path: kind
+          value: ClusterRoleBinding
+        equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: my-release-nr-ebpf-agent
+              namespace: my-namespace
+            - kind: ServiceAccount
+              name: my-release-nr-ebpf-agent-nrdot-cluster
+              namespace: my-namespace
+      - template: templates/nr-ebpf-agent-rbac.yaml
+        documentSelector:
+          path: kind
+          value: Role
+        equal:
+          path: rules
+          value:
+            - apiGroups: ["apps"]
+              resources: [daemonsets, deployments]
+              resourceNames:
+                - nr-ebpf-agent
+                - my-release-nr-ebpf-agent-nrdot-pernode
+                - my-release-nr-ebpf-agent-nrdot-controlplane
+                - my-release-nr-ebpf-agent-nrdot-cluster
+              verbs: [patch]
+      - template: templates/nr-ebpf-agent-rbac.yaml
+        documentSelector:
+          path: kind
+          value: RoleBinding
+        equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: my-release-nr-ebpf-agent-nrdot-cluster
+              namespace: my-namespace
+
+  - it: drops the watcher, its script and its Role when intervalSeconds is 0
+    set:
+      <<: *on
+      infraDetection:
+        watcher:
+          intervalSeconds: 0
+    asserts:
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - template: templates/nr-ebpf-agent-infra-detect-configmap.yaml
+        notExists:
+          path: data["infra-watcher.sh"]
+      - template: templates/nr-ebpf-agent-rbac.yaml
+        hasDocuments:
+          count: 2
+
+  - it: renders no watcher when infraDetection is off
+    set:
+      <<: *on
+      infraDetection:
+        enabled: false
+    asserts:
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - template: templates/nr-ebpf-agent-rbac.yaml
+        hasDocuments:
+          count: 2
+
+  - it: leaves the agent out of the watched workloads when reportInfra is false
+    set:
+      <<: *on
+      reportInfra: "false"
+    asserts:
+      - template: templates/nr-ebpf-agent-rbac.yaml
+        documentSelector:
+          path: kind
+          value: Role
+        equal:
+          path: rules[0].resourceNames
+          value:
+            - my-release-nr-ebpf-agent-nrdot-pernode
+            - my-release-nr-ebpf-agent-nrdot-controlplane
+            - my-release-nr-ebpf-agent-nrdot-cluster
+
+  - it: still creates the cluster ServiceAccount when serviceAccount.create is false
+    set:
+      <<: *on
+      serviceAccount:
+        create: false
+    asserts:
+      - template: templates/nr-ebpf-agent-service-account.yaml
+        hasDocuments:
+          count: 1
+      - template: templates/nr-ebpf-agent-service-account.yaml
+        equal:
+          path: metadata.name
+          value: my-release-nr-ebpf-agent-nrdot-cluster
+
+  - it: skips only the cluster ServiceAccount when clusterCollector.serviceAccount.create is false
+    set:
+      <<: *on
+      nrdotCollector:
+        clusterCollector:
+          serviceAccount:
+            create: false
+    asserts:
+      - template: templates/nr-ebpf-agent-service-account.yaml
+        hasDocuments:
+          count: 1
+      - template: templates/nr-ebpf-agent-service-account.yaml
+        equal:
+          path: metadata.name
+          value: my-release-nr-ebpf-agent
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        equal:
+          path: spec.template.spec.serviceAccountName
+          value: my-release-nr-ebpf-agent-nrdot-cluster

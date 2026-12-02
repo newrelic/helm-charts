@@ -31,25 +31,41 @@ data:
     write_decision() {
       log "decision='$1'"
       if [ -n "$INFRA_MODE_PATH" ]; then printf '%s\n' "$1" > "$INFRA_MODE_PATH"; fi
+      # The infra-watcher reads each pod's decision from this termination message.
+      { printf '%s' "$1" > /dev/termination-log; } 2>/dev/null || log "WARNING: can't write /dev/termination-log"
     }
     SELECTORS="app.kubernetes.io/name=newrelic-infrastructure app.kubernetes.io/name=nri-kubernetes app=newrelic-infrastructure"
-    found=""; api_ok=""
+    # Kind/name|replicas|desiredNumberScheduled|generation|observedGeneration, one per line.
+    FIELDS='{range .items[*]}{.kind}/{.metadata.name}|{.spec.replicas}|{.status.desiredNumberScheduled}|{.metadata.generation}|{.status.observedGeneration}{"\n"}{end}'
+    # Drops workloads that can't run pods: a Deployment scaled to 0, or a DaemonSet with no
+    # eligible node once the controller has processed it (a new one reads 0 until then).
+    active() { awk -F'|' 'NF >= 5 && !($1 ~ /^Deployment/ && $2 == "0") && !($1 ~ /^DaemonSet/ && $5 != "" && $5 + 0 >= $4 + 0 && $3 == "0") { print $1 }'; }
+    found=""; api_err=""
     for sel in $SELECTORS; do
-      if out="$(kubectl get $KINDS -A -l "$sel" -o name 2>/dev/null)"; then
-        api_ok=1
+      if out="$(kubectl get $KINDS -A -l "$sel" -o jsonpath="$FIELDS" 2>/dev/null)"; then
+        out="$(printf '%s\n' "$out" | active)"
         if [ -n "$out" ]; then found=1; log "matched via '$sel':"; echo "$out"; break; fi
+      else
+        api_err=1
       fi
     done
     if [ -z "$found" ]; then
       # Names carry the release prefix, so skip this chart's own objects before the name match.
-      if names="$(kubectl get $KINDS -A -l 'app.kubernetes.io/name notin ({{ include "newrelic.common.naming.name" . }},kube-state-metrics)' -o name 2>/dev/null)"; then
-        api_ok=1
+      if names="$(kubectl get $KINDS -A -l 'app.kubernetes.io/name notin ({{ include "newrelic.common.naming.name" . }},kube-state-metrics)' -o jsonpath="$FIELDS" 2>/dev/null)"; then
+        names="$(printf '%s\n' "$names" | active)"
         if echo "$names" | grep -Eq 'newrelic-infrastructure|nri-kubernetes|nrk8s'; then
           found=1; log "matched by name:"; echo "$names" | grep -E 'newrelic-infrastructure|nri-kubernetes|nrk8s'
         fi
+      else
+        api_err=1
       fi
     fi
-    if [ -z "$api_ok" ]; then
+    # infra-watcher.sh: print the state (last line) and stop; no onError fallback, no writes.
+    if [ -n "$DETECT_ONLY" ]; then
+      if [ -n "$found" ]; then echo present; elif [ -n "$api_err" ]; then echo error; else echo absent; fi
+      exit 0
+    fi
+    if [ -z "$found" ] && [ -n "$api_err" ]; then
       log "WARNING: K8s API unreachable/denied; defaulting to '$ON_ERROR'."
       DECISION="$ON_ERROR"; write_decision "$DECISION"
     elif [ -n "$found" ]; then
@@ -74,6 +90,79 @@ data:
         log "report -> staged live config at $NRDOT_DST_CONFIG"
       fi
     fi
+  {{- if (include "nr-ebpf-agent.infraDetection.watch" .) }}
+  # Sidecar in the cluster collector pod. Every $WATCH_INTERVAL s it re-runs detection and
+  # `kubectl rollout restart`s each $WORKLOADS entry ("<kind>/<name>=<pod app label>=<init
+  # container>", own Deployment last) that has a live pod whose decision (its init container's
+  # termination message) differs. A change must still hold $CONFIRM_DELAY s later; a failed
+  # detection, a workload mid-rollout and a pod with no decision are never acted on; each
+  # workload is restarted at most once per detection result.
+  infra-watcher.sh: |
+    #!/bin/sh
+    CONFIRM_DELAY="${CONFIRM_DELAY:-60}"
+    log() { echo "[infra-watcher] $*"; }
+    trap 'exit 0' TERM INT
+    nap() { sleep "$1" & wait $!; }
+
+    want() {
+      out="$(DETECT_ONLY=1 sh "$(dirname "$0")/detect-infra-agent.sh")"
+      printf '%s\n' "$out" | sed '$d'
+      case "$(printf '%s\n' "$out" | tail -n 1)" in present) WANT=suppress ;; absent) WANT=report ;; *) WANT="" ;; esac
+    }
+
+    # Prints the workloads with a Running/Pending, not-terminating pod that decided otherwise.
+    mismatched() {
+      for w in $WORKLOADS; do
+        ref="${w%%=*}"; rest="${w#*=}"; app="${rest%%=*}"; init="${rest#*=}"
+        if ! out="$(kubectl get pods -n "$NAMESPACE" -l "app=$app,app.kubernetes.io/instance=$RELEASE" \
+            -o jsonpath="{range .items[*]}{.status.phase}|{.metadata.deletionTimestamp}|{.status.initContainerStatuses[?(@.name==\"$init\")].state.terminated.message}{\"\n\"}{end}" 2>/dev/null)"; then
+          log "WARNING: can't list pods of $ref; skipping it." >&2
+          continue
+        fi
+        if printf '%s\n' "$out" | awk -F'|' -v want="$WANT" '
+            ($1 == "Running" || $1 == "Pending") && $2 == "" && $3 != "" && $3 != want { bad = 1 }
+            END { exit !bad }'; then
+          echo "$ref"
+        fi
+      done
+    }
+
+    # Succeeds while the workload hasn't finished rolling out (or its status can't be read).
+    rolling() {
+      case "$1" in
+        daemonset/*) f='{.metadata.generation}|{.status.observedGeneration}|{.status.desiredNumberScheduled}|{.status.updatedNumberScheduled}|' ;;
+        *)           f='{.metadata.generation}|{.status.observedGeneration}|{.spec.replicas}|{.status.updatedReplicas}|{.status.replicas}' ;;
+      esac
+      s="$(kubectl get "$1" -n "$NAMESPACE" -o jsonpath="$f" 2>/dev/null)" || return 0
+      printf '%s\n' "$s" | awk -F'|' '{ exit !($2 + 0 < $1 + 0 || $4 + 0 < $3 + 0 || ($5 != "" && $5 + 0 > $4 + 0)) }'
+    }
+
+    log "checking every ${WATCH_INTERVAL}s: $WORKLOADS"
+    LAST_WANT=""; RESTARTED=""
+    while :; do
+      nap "$WATCH_INTERVAL"
+      want
+      if [ -z "$WANT" ]; then log "WARNING: detection failed (K8s API unreachable/denied); no action."; continue; fi
+      if [ "$WANT" != "$LAST_WANT" ]; then LAST_WANT="$WANT"; RESTARTED=""; fi
+      stale="$(mismatched)"
+      [ -n "$stale" ] || continue
+      log "want '$WANT'; pods decided otherwise in: $(echo $stale). Confirming in ${CONFIRM_DELAY}s."
+      nap "$CONFIRM_DELAY"
+      want
+      if [ "$WANT" != "$LAST_WANT" ]; then log "not confirmed (now '${WANT:-error}'); no action."; continue; fi
+      for ref in $(mismatched); do
+        if rolling "$ref"; then log "$ref is rolling out; skipping."; continue; fi
+        case " $RESTARTED " in
+          *" $ref "*) log "WARNING: $ref still has pods that decided otherwise after a restart; not restarting it again until detection changes."; continue ;;
+        esac
+        if kubectl rollout restart "$ref" -n "$NAMESPACE"; then
+          RESTARTED="$RESTARTED $ref"; log "restarted $ref to apply '$WANT'."
+        else
+          log "WARNING: restart of $ref failed."
+        fi
+      done
+    done
+  {{- end }}
   # Per-node and cluster collectors (the per-node one only when no OTLP pipeline survives).
   nrdot-standdown.yaml: |
     {{- include "nr-ebpf-agent.infraDetection.standdownConfig" (dict "healthPort" 13133 "otlpPort" 14317 "noTelemetry" false) | nindent 4 }}
