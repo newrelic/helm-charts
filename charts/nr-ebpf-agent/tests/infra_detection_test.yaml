@@ -14,7 +14,7 @@ defaults: &on
   licenseKey: test-key
   cluster: test-cluster
   infra:
-    enabled: true
+    enabled: auto
 
 tests:
   - it: renders no watcher or cluster ServiceAccount by default (APM only)
@@ -126,35 +126,41 @@ tests:
         hasDocuments:
           count: 2
 
-  - it: renders no watcher when infraDetection is off
+  - it: renders no detection or watcher when infra.enabled is true (always report)
     set:
-      <<: *on
-      infraDetection:
-        enabled: false
+      licenseKey: test-key
+      cluster: test-cluster
+      infra:
+        enabled: true
     asserts:
       - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
         lengthEqual:
           path: spec.template.spec.containers
           count: 1
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        notExists:
+          path: spec.template.spec.initContainers
       - template: templates/nr-ebpf-agent-rbac.yaml
         hasDocuments:
           count: 2
 
-  - it: leaves the agent out of the watched workloads when reportInfra is false
+  - it: renders no cluster collector or watcher without infra.enabled (nrdot for OTLP only)
     set:
-      <<: *on
-      reportInfra: "false"
+      licenseKey: test-key
+      cluster: test-cluster
+      nrdotCollector:
+        enabled: true
     asserts:
+      - template: templates/nr-ebpf-agent-nrdot-deployment.yaml
+        hasDocuments:
+          count: 0
       - template: templates/nr-ebpf-agent-rbac.yaml
-        documentSelector:
-          path: kind
-          value: Role
-        equal:
-          path: rules[0].resourceNames
-          value:
-            - my-release-nr-ebpf-agent-nrdot-pernode
-            - my-release-nr-ebpf-agent-nrdot-controlplane
-            - my-release-nr-ebpf-agent-nrdot-cluster
+        hasDocuments:
+          count: 2
+      # Still rendered: the per-node collector's stand-down config.
+      - template: templates/nr-ebpf-agent-infra-detect-configmap.yaml
+        notExists:
+          path: data["infra-watcher.sh"]
 
   - it: still creates the cluster ServiceAccount when serviceAccount.create is false
     set:

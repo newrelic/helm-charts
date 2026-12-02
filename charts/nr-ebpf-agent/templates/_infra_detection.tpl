@@ -8,13 +8,18 @@ repeats the read and restarts the workloads whose pods decided otherwise, so ins
 removing classic infra later takes effect without a chart upgrade.
 */}}
 
-{{/* The agent reads the decision only when its REPORT_INFRA is not already "false". */}}
+{{/* Detection runs only for "auto"; an explicit "true" or "false" is applied as set. */}}
 {{- define "nr-ebpf-agent.infraDetection.agent" -}}
-{{- if and (default dict .Values.infraDetection).enabled (ne (include "nr-ebpf-agent.reportInfra" .) "false") -}}true{{- end -}}
+{{- if eq (include "nr-ebpf-agent.reportInfra" .) "auto" -}}true{{- end -}}
 {{- end -}}
 
 {{- define "nr-ebpf-agent.infraDetection.nrdot" -}}
-{{- if and (default dict .Values.infraDetection).enabled (include "nr-ebpf-agent.nrdotCollector.enabled" .) -}}true{{- end -}}
+{{- if and (include "nr-ebpf-agent.nrdotCollector.enabled" .) (include "nr-ebpf-agent.infraDetection.agent" .) -}}true{{- end -}}
+{{- end -}}
+
+{{/* Per-node collector drops its infra pipelines: on "suppress", or always with infra.enabled false. */}}
+{{- define "nr-ebpf-agent.infraDetection.pernodeTrim" -}}
+{{- if and (include "nr-ebpf-agent.nrdotCollector.enabled" .) (ne (include "nr-ebpf-agent.reportInfra" .) "true") -}}true{{- end -}}
 {{- end -}}
 
 {{/* Gates the shared ConfigMap and the RBAC rule. */}}
@@ -22,10 +27,10 @@ removing classic infra later takes effect without a chart upgrade.
 {{- if or (include "nr-ebpf-agent.infraDetection.agent" .) (include "nr-ebpf-agent.infraDetection.nrdot" .) -}}true{{- end -}}
 {{- end -}}
 
-{{/* The watcher lives in the cluster collector pod, so it needs the nrdot collector. */}}
+{{/* The watcher lives in the cluster collector pod, so it needs that pod. */}}
 {{- define "nr-ebpf-agent.infraDetection.watch" -}}
 {{- $w := (default dict (default dict .Values.infraDetection).watcher) -}}
-{{- if and (include "nr-ebpf-agent.infraDetection.nrdot" .) (gt (int (default 0 $w.intervalSeconds)) 0) -}}true{{- end -}}
+{{- if and (include "nr-ebpf-agent.infraDetection.any" .) (include "nr-ebpf-agent.nrdot.infraEnabled" .) (gt (int (default 0 $w.intervalSeconds)) 0) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -38,11 +43,13 @@ spaces. The cluster collector Deployment comes last: restarting it restarts the 
 {{- if (include "nr-ebpf-agent.infraDetection.agent" .) -}}
 {{- $w = append $w "daemonset/nr-ebpf-agent=nr-ebpf-agent=detect-infra" -}}
 {{- end -}}
+{{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) -}}
 {{- $w = append $w (printf "daemonset/%s-nrdot-pernode=nr-ebpf-agent-nrdot-pernode=nrdot-get-allocatable" $fullname) -}}
 {{- if (include "nr-ebpf-agent.controlPlane.shouldScrape" .) -}}
 {{- $w = append $w (printf "daemonset/%s-nrdot-controlplane=nr-ebpf-agent-nrdot-controlplane=detect-infra" $fullname) -}}
 {{- end -}}
 {{- $w = append $w (printf "deployment/%s-nrdot-cluster=nr-ebpf-agent-nrdot-cluster=detect-infra" $fullname) -}}
+{{- end -}}
 {{- join " " $w -}}
 {{- end -}}
 

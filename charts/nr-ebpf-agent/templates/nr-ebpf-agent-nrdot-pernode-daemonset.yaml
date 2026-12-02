@@ -38,7 +38,7 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
         checksum/nrdot-config: {{ include (print $.Template.BasePath "/nr-ebpf-agent-nrdot-config-pernode.yaml") . | sha256sum }}
-        {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+        {{- if (include "nr-ebpf-agent.infraDetection.pernodeTrim" .) }}
         checksum/infra-detect: {{ include (print $.Template.BasePath "/nr-ebpf-agent-infra-detect-configmap.yaml") . | sha256sum }}
         {{- end }}
         {{- with .Values.ebpfAgent.podAnnotations }}
@@ -139,10 +139,14 @@ spec:
                 echo "KUBELET_ENDPOINT : $KUBELET_ENDPOINT"
                 yq -i '.receivers.kubelet_stats.endpoint = env(KUBELET_ENDPOINT)' /final-config/pernode.yaml
               fi
+              {{- if (include "nr-ebpf-agent.infraDetection.pernodeTrim" .) }}
+              # On "suppress", or always with infra.enabled false: keep only the OTLP pipelines (OBI,
+              # profiler) and the routing pipelines they feed; host, kubelet_stats and cAdvisor go.
               {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
-              # infraDetection "suppress": keep only the OTLP pipelines (OBI, profiler) and the
-              # routing pipelines they feed; host, kubelet_stats and cAdvisor pipelines go.
               INFRA_MODE_PATH=/final-config/infra-mode INFRA_MODE_ON_ERROR={{ .Values.infraDetection.onError | quote }} sh /scripts/detect-infra-agent.sh
+              {{- else }}
+              echo suppress > /final-config/infra-mode
+              {{- end }}
               if [ "$(cat /final-config/infra-mode 2>/dev/null | tr -d '[:space:]')" = "suppress" ]; then
                 echo "infra-mode=suppress: dropping infra pipelines"
                 yq -i '.service.pipelines |= with_entries(select([.value.receivers[] | select(. == "otlp" or test("^routing"))] | length > 0))' /final-config/pernode.yaml
@@ -172,7 +176,7 @@ spec:
             - name: host-root-volume
               mountPath: /hostfs
               readOnly: true
-            {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+            {{- if (include "nr-ebpf-agent.infraDetection.pernodeTrim" .) }}
             - name: infra-detect-script
               mountPath: /scripts
               readOnly: true
@@ -252,7 +256,7 @@ spec:
           hostPath:
             path: /etc/passwd
             type: File
-        {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+        {{- if (include "nr-ebpf-agent.infraDetection.pernodeTrim" .) }}
         {{- include "nr-ebpf-agent.infraDetection.volumes" . | nindent 8 }}
         {{- end }}
       nodeSelector:

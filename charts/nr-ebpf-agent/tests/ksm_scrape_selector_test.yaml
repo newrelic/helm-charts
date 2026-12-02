@@ -10,6 +10,8 @@ tests:
     set:
       cluster: test-cluster
       licenseKey: test-license-key
+      infra:
+        enabled: true
       nrdotCollector:
         enabled: true
     asserts:
@@ -21,6 +23,8 @@ tests:
     set: &base
       cluster: test-cluster
       licenseKey: test-license-key
+      infra:
+        enabled: true
       nrdotCollector:
         enabled: true
         kubeStateMetrics:
@@ -38,6 +42,8 @@ tests:
   - it: external KSM (mode=never) derives the keep rule from ksmSelector
     set:
       <<: *base
+      infra:
+        enabled: true
       nrdotCollector:
         enabled: true
         kubeStateMetrics:
@@ -56,6 +62,8 @@ tests:
   - it: external KSM with multi-pair ksmSelector emits a keep rule per pair
     set:
       <<: *base
+      infra:
+        enabled: true
       nrdotCollector:
         enabled: true
         kubeStateMetrics:

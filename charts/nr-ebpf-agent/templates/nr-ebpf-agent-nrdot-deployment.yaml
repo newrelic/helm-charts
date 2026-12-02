@@ -1,5 +1,5 @@
 {{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
-{{- if (include "nr-ebpf-agent.nrdotCollector.enabled" .) }}
+{{- if (include "nr-ebpf-agent.nrdot.infraEnabled" .) }}
 # Cluster-wide nrdot collector (KSM + k8s events). Single replica is REQUIRED:
 # cluster-scoped collection must happen once, else every replica duplicates it.
 # Has its own ServiceAccount, bound to the agent's ClusterRole, so the infra-watcher's
@@ -29,7 +29,7 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/nr-ebpf-agent-nrdot-config-cluster.yaml") . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
-        {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+        {{- if or (include "nr-ebpf-agent.infraDetection.nrdot" .) (include "nr-ebpf-agent.infraDetection.watch" .) }}
         checksum/infra-detect: {{ include (print $.Template.BasePath "/nr-ebpf-agent-infra-detect-configmap.yaml") . | sha256sum }}
         {{- end }}
     spec:
@@ -116,6 +116,8 @@ spec:
         {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
         - name: nrdot-config-final
           emptyDir: {}
+        {{- end }}
+        {{- if or (include "nr-ebpf-agent.infraDetection.nrdot" .) (include "nr-ebpf-agent.infraDetection.watch" .) }}
         {{- include "nr-ebpf-agent.infraDetection.volumes" . | nindent 8 }}
         {{- end }}
       nodeSelector:

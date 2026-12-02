@@ -10,13 +10,12 @@
 # k8s events) — the nri-kubernetes replacement half of the agent. When disabled,
 # only the eBPF agent runs (no K8s infra collection); zero added overhead.
 # -- Kubernetes infrastructure monitoring via eBPF+nrdot (the nri-kubernetes
-# replacement). This is a convenience alias for the "Enable eBPF for K8s
-# infrastructure" choice: setting `infra.enabled: true` turns on the nrdot
-# collector (`nrdotCollector.enabled`) and eBPF-agent host stats
-# (`reportInfra: auto`), using `nrdotCollector` defaults for everything else
-# (its own kube-state-metrics, direct egress, low-data-mode). Advanced users can
-# ignore this and drive `nrdotCollector.*` / `reportInfra` directly — those keys
-# still work and take precedence.
+# replacement), for the whole unit: the eBPF agent's infra metrics and the nrdot
+# collectors (per-node, cluster, control plane, KSM).
+#   false  - no infra (default). OBI/profiler can still run the per-node collector for OTLP.
+#   true   - always report infra.
+#   "auto" - report infra unless a traditional infra agent (nri-kubernetes /
+#            newrelic-infrastructure) runs in the cluster; the infra-watcher re-checks.
 #
 # Platform capability (eBPF needs a supported kernel/OS/arch + privilege) is
 # gated BEFORE install — by the install wizard's config-time platform check and the
@@ -28,13 +27,10 @@
 infra:
   enabled: false
 
-# eBPF-infra stand-down (eBPF agent and nrdot collectors): if a traditional infra agent
-# (nri-kubernetes / newrelic-infrastructure) runs anywhere in the cluster, this chart reports
-# no infra. Each pod decides at start; the watcher in the cluster collector pod re-checks and
-# restarts pods that decided otherwise. See _infra_detection.tpl.
+# eBPF-infra stand-down (`infra.enabled: auto`): if a traditional infra agent runs anywhere in
+# the cluster, this chart reports no infra. Each pod decides at start; the watcher in the
+# cluster collector pod re-checks and restarts pods that decided otherwise. See _infra_detection.tpl.
 infraDetection:
-  # -- Turn the stand-down on. Adds the init containers and cluster-wide list on DaemonSets and Deployments.
-  enabled: true
   # -- Decision when the K8s API is unreachable or RBAC-denied: "report" or "suppress".
   onError: report
   watcher:
