@@ -755,6 +755,23 @@ data:
             statements:
               - truncate_all(log.attributes, 4095)
               - truncate_all(resource.attributes, 4095)
+      # Renames OBI spans to New Relic Datastore/External names; the IsMatch guard keeps it idempotent.
+      # $$ is the collector-config escape for a literal $ (regex capture group in the replacement).
+      transform/obi_span_names:
+        error_mode: ignore
+        trace_statements:
+          - context: span
+            statements:
+              # DB client span with table and operation -> Datastore/statement/<system>/<table>/<operation>
+              - set(span.name, Concat(["Datastore/statement", span.attributes["db.system.name"], span.attributes["db.collection.name"], span.attributes["db.operation.name"]], "/")) where span.kind.string == "Client" and span.attributes["db.system.name"] != nil and span.attributes["db.collection.name"] != nil and span.attributes["db.operation.name"] != nil and not IsMatch(span.name, "^(Datastore|External)/")
+              # DB client span with only an operation (Redis, multi-table SELECT) -> Datastore/operation/<system>/<operation>
+              - set(span.name, Concat(["Datastore/operation", span.attributes["db.system.name"], span.attributes["db.operation.name"]], "/")) where span.kind.string == "Client" and span.attributes["db.system.name"] != nil and span.attributes["db.collection.name"] == nil and span.attributes["db.operation.name"] != nil and not IsMatch(span.name, "^(Datastore|External)/")
+              # HTTP client -> External/<method> <host><path>; OBI names these "<METHOD> <route>", so the route is kept from the old name.
+              - replace_pattern(span.name, "^(\\S+)(?:\\s(.*))?$", Concat(["External/$$1 ", span.attributes["server.address"], "$$2"], "")) where span.kind.string == "Client" and span.attributes["http.request.method"] != nil and span.attributes["server.address"] != nil and not IsMatch(span.name, "^(Datastore|External)/")
+              # gRPC client -> External/<host>/gRPC/<service>/<method>, as the APM Go agent names it; spans without server.address are left alone.
+              - set(span.name, Concat(["External", span.attributes["server.address"], "gRPC", span.attributes["rpc.method"]], "/")) where span.kind.string == "Client" and span.attributes["rpc.system.name"] == "grpc" and span.attributes["server.address"] != nil and span.attributes["rpc.method"] != nil and not IsMatch(span.name, "^(Datastore|External)/")
+              # DNS (INTERNAL kind in OBI) -> External/dns <query>
+              - set(span.name, Concat(["External/dns ", span.attributes["dns.question.name"]], "")) where span.attributes["dns.question.name"] != nil and not IsMatch(span.name, "^(Datastore|External)/")
       # Default batching for OTLP; `batch` below is sized for the scrape interval.
       batch/otlp: {}
       {{- if $sid.enabled }}
@@ -881,7 +898,7 @@ data:
         {{- $sidProcs := ternary "k8s_attributes/otlp, nrserviceid, " "" (not (not $sid.enabled)) }}
         traces/otlp:
           receivers: [otlp]
-          processors: [memory_limiter, {{ $sidProcs }}transform/otlp, batch/otlp]
+          processors: [memory_limiter, {{ $sidProcs }}transform/obi_span_names, transform/otlp, batch/otlp]
           exporters: [{{ if $nsKeys }}routing/traces{{ else }}otlp_http/acct-default{{ end }}]
         metrics/otlp:
           receivers: [otlp]

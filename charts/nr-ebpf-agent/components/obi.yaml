@@ -7,14 +7,14 @@
 
 obi:
   # -- Deploy the OBI DaemonSet.
-  enabled: false
+  enabled: true
   image:
     # -- OBI image registry. Overrides `global.images.registry`. Defaults to docker.io
     registry: ""
     # -- OBI image repository.
     repository: otel/ebpf-instrument
     # -- OBI image tag.
-    tag: "v0.15.2"
+    tag: "v1.0.0"
     # -- Image pull policy. Overrides `global.images.pullPolicy`.
     pullPolicy: ""
   resources:
@@ -45,17 +45,17 @@ obi:
   env:
     GOGC: "30"
     OTEL_EBPF_OPEN_PORT: "1-65535"
-    OTEL_EBPF_METRICS_FEATURES: application
+    OTEL_EBPF_METRICS_FEATURES: application,application_runtime
     OTEL_EBPF_TRACES_INSTRUMENTATIONS: "*"
     OTEL_EBPF_BPF_CONTEXT_PROPAGATION: all
     OTEL_EBPF_BPF_HIGH_REQUEST_VOLUME: "true"
     OTEL_EBPF_JAVAAGENT_ATTACH_TIMEOUT: 60s
     # -- Trace sampler. Use parentbased_traceidratio with OTEL_TRACES_SAMPLER_ARG
     # to sample a fraction of root traces (e.g. 0.1 = 10%).
-    OTEL_TRACES_SAMPLER: parentbased_always_on
+    OTEL_TRACES_SAMPLER: parentbased_traceidratio
     # -- Sampler argument. Required when OTEL_TRACES_SAMPLER is parentbased_traceidratio.
     # Set to a value between 0.0 and 1.0 (e.g. "0.1" to sample 10% of root traces).
-    OTEL_TRACES_SAMPLER_ARG: ""
+    OTEL_TRACES_SAMPLER_ARG: "0.1"
     OTEL_EBPF_LOG_LEVEL: info
     OTEL_EBPF_SDK_LOG_LEVEL: info
     OTEL_EBPF_BPF_BATCH_LENGTH: "1000"
