@@ -28,6 +28,9 @@ spec:
         {{- include "newrelic.common.labels.podLabels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+        {{- if (include "nr-ebpf-agent.infraDetection.agent" .) }}
+        checksum/infra-detect: {{ include (print $.Template.BasePath "/nr-ebpf-agent-infra-detect-configmap.yaml") . | sha256sum }}
+        {{- end }}
         {{- with .Values.ebpfAgent.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -62,6 +65,9 @@ spec:
           mountPath: /host
         - name: kernel-headers-volume
           mountPath: /kernel-headers
+      {{- if (include "nr-ebpf-agent.infraDetection.agent" .) }}
+      {{- include "nr-ebpf-agent.infraDetection.initContainer" (dict "ctx" .) | nindent 6 }}
+      {{- end }}
 
       containers:
       - name: nr-ebpf-agent
@@ -359,6 +365,12 @@ spec:
           - name: kernel-headers-volume
             mountPath: /kernel-headers
             readOnly: true
+          {{- if (include "nr-ebpf-agent.infraDetection.agent" .) }}
+          # startup.sh turns the detect-infra decision into REPORT_INFRA.
+          - name: infra-mode
+            mountPath: /shared
+            readOnly: true
+          {{- end }}
           {{- if and .Values.customOtlpEndpointTlsCertSecret .Values.customOtlpEndpointTlsCertSecretKey }}
           - name: otlp-tls-cert
             mountPath: /etc/otlp-tls
@@ -370,6 +382,12 @@ spec:
       restartPolicy: Always
       serviceAccountName: {{ include "nr-ebpf-agent.service.name" . }}
       volumes:
+      {{- if (include "nr-ebpf-agent.infraDetection.agent" .) }}
+      {{- include "nr-ebpf-agent.infraDetection.volumes" . | nindent 6 }}
+      # detect-infra -> startup.sh handoff (an init container can't set the main container's env).
+      - name: infra-mode
+        emptyDir: {}
+      {{- end }}
       - name: installer-script
         configMap:
           name: {{ include "nr-ebpf-agent.fullname" . }}-installer-script

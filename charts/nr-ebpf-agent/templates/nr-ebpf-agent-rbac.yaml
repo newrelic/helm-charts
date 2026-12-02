@@ -34,6 +34,18 @@ rules:
   - get
   - watch
   - list
+{{- if (include "nr-ebpf-agent.infraDetection.any" .) }}
+# infraDetection: the detect-infra init container lists DaemonSets and Deployments
+# cluster-wide (nri-kubernetes' KSM component is a Deployment).
+- apiGroups:
+  - "apps"
+  resources:
+  - daemonsets
+  - deployments
+  verbs:
+  - get
+  - list
+{{- end }}
 {{- if (include "nr-ebpf-agent.nrdotCollector.enabled" .) }}
 # nrdot collector permissions (shared by the per-node DaemonSet and the cluster
 # Deployment, which both run under this ServiceAccount):

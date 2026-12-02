@@ -42,6 +42,9 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/nr-ebpf-agent-nrdot-config-controlplane.yaml") . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+        {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+        checksum/infra-detect: {{ include (print $.Template.BasePath "/nr-ebpf-agent-infra-detect-configmap.yaml") . | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "nr-ebpf-agent.service.name" . }}
       hostNetwork: true
@@ -50,6 +53,11 @@ spec:
       {{- with include "nr-ebpf-agent.imagePullSecrets" . }}
       imagePullSecrets:
         {{- . | nindent 8 }}
+      {{- end }}
+      {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+      # infraDetection: stages the live config, or the no-op one on "suppress".
+      initContainers:
+        {{- include "nr-ebpf-agent.infraDetection.initContainer" (dict "ctx" . "stage" (dict "src" "/temp-config/controlplane.yaml" "dst" "/final-config/controlplane.yaml" "standdown" "/scripts/nrdot-standdown-controlplane.yaml")) | nindent 8 }}
       {{- end }}
       containers:
         - name: nrdot-collector
@@ -88,13 +96,18 @@ spec:
               value: {{ ternary $value (toJson $value) (kindIs "string" $value) | quote }}
             {{- end }}
           volumeMounts:
-            - name: nrdot-config
+            - name: {{ if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}nrdot-config-final{{ else }}nrdot-config{{ end }}
               mountPath: /etc/nrdot
               readOnly: true
       volumes:
         - name: nrdot-config
           configMap:
             name: {{ include "nr-ebpf-agent.nrdot.configName.controlplane" . }}
+        {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+        - name: nrdot-config-final
+          emptyDir: {}
+        {{- include "nr-ebpf-agent.infraDetection.volumes" . | nindent 8 }}
+        {{- end }}
       nodeSelector:
         {{- include "nrEbpfAgent.linuxNodeSelector" . | nindent 8 }}
       {{- with include "nrEbpfAgent.controlPlane.affinity" . }}
