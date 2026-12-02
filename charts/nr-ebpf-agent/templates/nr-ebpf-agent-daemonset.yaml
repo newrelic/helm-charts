@@ -182,12 +182,10 @@ spec:
           {{- else if hasKey .Values "logReporting" }}
             value: "{{ .Values.logReporting }}"
           {{- else }}
-            value: "auto"
+            value: "false"
           {{- end }}
           - name: ENABLE_AGENT_METADATA_REPORTING
             value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
-          - name: HIGH_SECURITY_MODE
-            value: "{{ .Values.highSecurityMode | default false }}"
           - name: AI_MONITORING_ENABLED
             value: "{{ if .Values.ai_monitoring }}{{ .Values.ai_monitoring.enabled | default false }}{{ else }}false{{ end }}"
           - name: AI_MONITORING_SAMPLING_LATENCY
@@ -315,6 +313,10 @@ spec:
           - name: LOG_TCP_LISTEN_ADDRESSES
             value: "{{ range $i, $a := .Values.logDataFilters.tcpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
           {{- end }}
+          {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled .Values.logDataFilters.tcpLogReporting.maxConnections }}
+          - name: LOG_TCP_MAX_CONNECTIONS
+            value: {{ .Values.logDataFilters.tcpLogReporting.maxConnections | int | quote }}
+          {{- end }}
           {{- if and .Values.logDataFilters.udpLogReporting .Values.logDataFilters.udpLogReporting.enabled .Values.logDataFilters.udpLogReporting.addresses }}
           - name: LOG_UDP_LISTEN_ADDRESSES
             value: "{{ range $i, $a := .Values.logDataFilters.udpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
@@ -322,6 +324,10 @@ spec:
           {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled .Values.logDataFilters.httpLogReporting.addresses }}
           - name: LOG_HTTP_LISTEN_ADDRESSES
             value: "{{ range $i, $a := .Values.logDataFilters.httpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
+          {{- end }}
+          {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled .Values.logDataFilters.httpLogReporting.maxConnections }}
+          - name: LOG_HTTP_MAX_CONNECTIONS
+            value: {{ .Values.logDataFilters.httpLogReporting.maxConnections | int | quote }}
           {{- end }}
           {{- $tlsEntries := list }}
           {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled }}
