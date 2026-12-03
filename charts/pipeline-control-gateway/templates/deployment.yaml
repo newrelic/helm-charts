@@ -1,4 +1,5 @@
 {{- if not .Values.daemonset.enabled }}
+{{- include "nrKubernetesOtel.hotReload.checkImage" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18,13 +19,16 @@ spec:
       labels:
         {{- include "newrelic.common.labels.podLabels" . | nindent 8 }}
         component: deployment
+      {{- with .Values.deployment.podAnnotations }}
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/deployment-configmap.yaml") . | sha256sum }}
-        {{- with .Values.deployment.podAnnotations }}
         {{- toYaml . | nindent 8 }}
-        {{- end }}
+      {{- end }}
     spec:
       serviceAccountName: {{ include "newrelic.common.serviceAccount.name" . }}
+      {{- if not (include "nrKubernetesOtel.hotReload.watchesAPI" .) }}
+      # configReload.source: file makes no Kubernetes API calls, so no token is mounted.
+      automountServiceAccountToken: false
+      {{- end }}
       {{- with include "nrKubernetesOtel.deployment.securityContext.pod" . }}
       securityContext:
         {{- . | nindent 8 }}
@@ -88,6 +92,9 @@ spec:
               value: "{{ .Values.fleet_id }}"
             - name: CLUSTER_NAME
               value: {{ include "newrelic.common.cluster" . }}
+            {{- with include "nrKubernetesOtel.hotReload.env" . | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .Values.deployment.envs }}
             {{- . | toYaml | nindent 12 }}
             {{- end }}
@@ -105,30 +112,31 @@ spec:
               containerPort: {{ .Values.ports.healthHttp }}
               protocol: TCP
           livenessProbe:
-            failureThreshold: 3
+            # /health/status returns 503 while a config reload drains and restarts the
+            # pipelines. failureThreshold x periodSeconds (7 x 10s = 70s) must stay above
+            # PCG's 60s reload watchdog so a slow but healthy drain is not killed; readiness
+            # still takes the pod out of the Service.
             httpGet:
               path: /health/status
               port: {{ .Values.ports.healthHttp }}
               scheme: HTTP
-            initialDelaySeconds: 5
-            periodSeconds: 5
+            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
             successThreshold: 1
-            timeoutSeconds: 1
+            failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
           readinessProbe:
             httpGet:
               path: /health/status
               port: {{ .Values.ports.healthHttp }}
-            initialDelaySeconds: 5
-            periodSeconds: 5
-            timeoutSeconds: 1
+            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
             successThreshold: 1
-            failureThreshold: 3
+            failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
           volumeMounts:
             - name: deployment-config
               mountPath: /config
-        {{- if and .Values.deployment.customConfigMap .Values.configWatcher.enabled }}
-        {{- include "nrKubernetesOtel.configWatcher.container" (dict "customConfigMap" .Values.deployment.customConfigMap "root" .) | nindent 8 }}
-        {{- end }}
       volumes:
         - name: deployment-config
           {{- if .Values.deployment.customConfigMap }}
