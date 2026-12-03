@@ -29,6 +29,10 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "newrelic.common.serviceAccount.name" . }}
+      {{- if not (include "nrKubernetesOtel.hotReload.watchesAPI" .) }}
+      # configReload.source: file makes no Kubernetes API calls, so no token is mounted.
+      automountServiceAccountToken: false
+      {{- end }}
       {{- with include "nrKubernetesOtel.daemonset.securityContext.pod" . }}
       securityContext:
         {{- . | nindent 8 }}

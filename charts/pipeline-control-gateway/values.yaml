@@ -54,7 +54,8 @@ configReload:
   # The chart grants read access to that one ConfigMap (see `rbac.create`). If PCG is not allowed to read it, PCG logs an
   # error and watches the mounted file instead. If the API is unreachable, PCG keeps its config and applies the latest
   # one once the API answers.
-  # `file`: PCG watches the mounted file, which the kubelet refreshes on its periodic sync (typically within 1 to 2 minutes). No API access.
+  # `file`: PCG watches the mounted file, which the kubelet refreshes on its periodic sync (typically within 1 to 2 minutes). No API
+  # access, so the pods do not mount a ServiceAccount token.
   source: kubernetes
 
 autoscaling:
@@ -214,8 +215,9 @@ generated:
         status:
           enabled: true
           path: "/health/status"
+        # /health/config returns the effective pipeline config. The probes and Agent Control do not use it, so it is off.
         config:
-          enabled: true
+          enabled: false
           path: "/health/config"
   receivers:
     nrproprietaryreceiver:
