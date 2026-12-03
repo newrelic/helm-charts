@@ -120,7 +120,7 @@ spec:
           {{- if not (hasKey $agentEnv "OTLP_ENDPOINT") }}
           - name: OTLP_ENDPOINT
             {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
-            value: {{ include "nr-ebpf-agent.nrdot.pernode.otlpGrpcAddress" . }}
+            value: "127.0.0.1:{{ .Values.nrdotCollector.otlpReceiver.grpcPort }}"
             {{- else }}
             value: {{ include "newrelic.common.otlp_endpoint" . | trimPrefix "https://" }}:443
             {{- end }}
@@ -141,13 +141,17 @@ spec:
           - name: METADATA_TLS_CERT_PATH
             value: "{{ .Values.metadataTlsCertPath }}"
           {{- end }}
-          {{- if .Values.namespaceLicenseKeys }}
-          # Multi-account routing map for the agent's own data.
+          {{- if or .Values.namespaceLicenseKeys .Values.customSecretNamespaceLicenseKeys }}
           - name: NAMESPACE_LICENSE_KEY_MAP
             valueFrom:
               secretKeyRef:
+                {{- if .Values.namespaceLicenseKeys }}
                 name: nr-ebpf-agent-secrets
                 key: NAMESPACE_LICENSE_KEY_MAP
+                {{- else }}
+                name: {{ .Values.customSecretNamespaceLicenseKeys }}
+                key: NAMESPACE_LICENSE_KEY_MAP
+                {{- end }}
           {{- end }}
           {{- if not (hasKey $agentEnv "TLS_ENABLED") }}
           - name: TLS_ENABLED
@@ -210,6 +214,24 @@ spec:
             value: "{{ if hasKey .Values "genAICaptureMessageContent" }}{{ .Values.genAICaptureMessageContent }}{{ else }}false{{ end }}"
           - name: ENTITY_ENDPOINT_ENABLED
             value: "{{ .Values.entityEndpointEnabled | default true }}"
+          - name: HIGH_SECURITY_MODE
+            value: "{{ .Values.highSecurityMode | default false }}"
+          - name: ENABLE_AGENT_METADATA_REPORTING
+            value: "true"
+          {{- if .Values.httpPathNormalizationPatterns }}
+          - name: HTTP_PATH_NORMALIZATION_PATTERNS
+            value: "{{ .Values.httpPathNormalizationPatterns | join "|" }}"
+          {{- end }}
+          - name: HTTP_BODY_LIMIT_BYTES
+            value: "{{ .Values.httpBodyLimitBytes }}"
+          {{- if hasKey .Values.protocols.websocket "includeServerLocalPort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_SERVER_LOCAL_PORT
+            value: "{{ .Values.protocols.websocket.includeServerLocalPort }}"
+          {{- end }}
+          {{- if hasKey .Values.protocols.websocket "includeClientRemotePort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_CLIENT_REMOTE_PORT
+            value: "{{ .Values.protocols.websocket.includeClientRemotePort }}"
+          {{- end }}
 
           {{- if or .Values.otlpProxy.host .Values.otlpProxy.url }}
           {{- if .Values.otlpProxy.host }}

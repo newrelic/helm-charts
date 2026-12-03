@@ -82,6 +82,24 @@ entityEndpointEnabled: true
 reportInfra: ""
 # -- Enable GenAI capture message content. When enabled, the agent captures message content for GenAI interactions. Use with caution.
 genAICaptureMessageContent: false
+# -- Enable high security mode. When enabled, forces the strictest data-capture settings across
+# monitored features (stage 1: forces genAICaptureMessageContent off). Applies to eBPF agent and OBI.
+highSecurityMode: false
+# -- Enable agent/entity metadata reporting. Always true; the agent exports metadata to New Relic over HTTP.
+agentMetadataReporting: true
+# -- HTTP path normalization patterns. Each pattern must contain at least one * wildcard.
+# Use '!' prefix for exclusion patterns to preserve paths as-is (skip auto-clustering).
+# Applies to eBPF agent and OBI.
+# Example:
+# httpPathNormalizationPatterns:
+#   - "/api/users/*"
+#   - "/api/orders/*"
+#   - "!/health/*"
+httpPathNormalizationPatterns: []
+# -- Maximum number of bytes captured from an HTTP request/response body.
+# Default: 1048576 (1MB) when AI monitoring is enabled, otherwise 1024 (1KB).
+# Applies to eBPF agent and OBI.
+httpBodyLimitBytes: ""
 
 # -- Process metrics (process-stats) cadence tuning.
 processStats:
@@ -191,7 +209,7 @@ logDataFilters:
 # Each protocol has the flexibility to selectively enable the type of OTLP data to export.
 # Metrics are sent by default when a protocol is enabled and it supports metrics. Note: AMQP, Kafka, DNS do not report metrics.
 # samplingLatency represents the sampling latency threshold for the spans to export.
-# Options: p1, p10, p50, p90, p99.
+# Options: any percentile from p0 to p99 (e.g., p0, p1, p5, p10, p50, p90, p99).
 protocols:
   global:
     # Controls maximum unlinked spans reported per protocol. Set to 0 to disable limit.
@@ -263,6 +281,14 @@ protocols:
     spans:
       enabled: true
       samplingLatency: "p50"
+  websocket:
+    enabled: true
+    # -- Reports local_port / server.port on INCOMING (server-side) WebSocket metrics.
+    # Off by default: adds one series per listener port, which can explode when a process listens on many ports.
+    includeServerLocalPort: false
+    # -- Reports remote_port / server.port on OUTGOING (client-side) WebSocket metrics.
+    # Off by default: adds one series per upstream port, which can explode with many upstreams.
+    includeClientRemotePort: false
 
 # Configuration to apply on the eBPF agent daemonset.
 ebpfAgent:

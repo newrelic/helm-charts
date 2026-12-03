@@ -90,6 +90,18 @@ spec:
               value: "api-key=$(NEW_RELIC_LICENSE_KEY)"
             - name: OTEL_EBPF_KUBE_CLUSTER_NAME
               value: {{ include "nr-ebpf-agent.nrdot.clusterName" . | quote }}
+            {{- if .Values.highSecurityMode }}
+            - name: OTEL_EBPF_HIGH_SECURITY_MODE
+              value: "{{ .Values.highSecurityMode }}"
+            {{- end }}
+            {{- if .Values.httpPathNormalizationPatterns }}
+            - name: OTEL_EBPF_HTTP_PATH_NORMALIZATION_PATTERNS
+              value: "{{ .Values.httpPathNormalizationPatterns | join "|" }}"
+            {{- end }}
+            {{- if .Values.httpBodyLimitBytes }}
+            - name: OTEL_EBPF_HTTP_BODY_LIMIT_BYTES
+              value: "{{ .Values.httpBodyLimitBytes }}"
+            {{- end }}
             {{- /* toJson: values-file numbers are float64, which `quote` alone renders as 1e+06. */}}
             {{- /* obi.env minus the keys the chart manages; those are dropped and reported in NOTES.txt. */}}
             {{- $obiEnv := dict }}
