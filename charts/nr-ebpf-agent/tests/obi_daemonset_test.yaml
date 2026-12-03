@@ -140,6 +140,17 @@ tests:
             name: OTEL_EXPORTER_OTLP_ENDPOINT
             value: http://my-release-nr-ebpf-agent-nrdot-pernode.my-namespace.svc.corp.internal:4317
 
+  - it: names peers from k8s, ECS and captured DNS answers by default
+    set:
+      <<: *on
+    asserts:
+      - template: templates/nr-ebpf-agent-obi-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OTEL_EBPF_NAME_RESOLVER_SOURCES
+            value: k8s,ecs,rdns
+
   - it: fails without the per-node nrdot collector
     set:
       <<: *on

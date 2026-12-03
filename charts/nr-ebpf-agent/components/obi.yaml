@@ -50,6 +50,10 @@ obi:
     OTEL_EBPF_BPF_CONTEXT_PROPAGATION: all
     OTEL_EBPF_BPF_HIGH_REQUEST_VOLUME: "true"
     OTEL_EBPF_JAVAAGENT_ATTACH_TIMEOUT: 60s
+    # -- Peer-name sources. k8s/ecs no-op off their platform; rdns names external hosts from
+    # captured DNS answers. Adding route53 also requires OTEL_EBPF_NAME_RESOLVER_ROUTE53_HOSTED_ZONE_IDS
+    # or OBI fails to start.
+    OTEL_EBPF_NAME_RESOLVER_SOURCES: "k8s,ecs,rdns"
     # -- Trace sampler. Use parentbased_traceidratio with OTEL_TRACES_SAMPLER_ARG
     # to sample a fraction of root traces (e.g. 0.1 = 10%).
     OTEL_TRACES_SAMPLER: parentbased_traceidratio
