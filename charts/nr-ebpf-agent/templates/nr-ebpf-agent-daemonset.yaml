@@ -119,7 +119,11 @@ spec:
           {{- /* ebpfAgent.env may replace OTLP_ENDPOINT and TLS_ENABLED; it's rendered at the end. */}}
           {{- if not (hasKey $agentEnv "OTLP_ENDPOINT") }}
           - name: OTLP_ENDPOINT
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: {{ include "nr-ebpf-agent.nrdot.pernode.otlpGrpcAddress" . }}
+            {{- else }}
             value: {{ include "newrelic.common.otlp_endpoint" . | trimPrefix "https://" }}:443
+            {{- end }}
           {{- end }}
           {{- /* Explicit metadataEndpoint wins; otherwise derive from region (covers US/EU/JP/GOV).
                Skipped when customOtlpEndpoint is set and no explicit metadataEndpoint is provided
@@ -147,7 +151,11 @@ spec:
           {{- end }}
           {{- if not (hasKey $agentEnv "TLS_ENABLED") }}
           - name: TLS_ENABLED
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: "false"
+            {{- else }}
             value: '{{ if or (kindIs "invalid" .Values.customOtlpEndpointTlsEnabled) (eq (toString .Values.customOtlpEndpointTlsEnabled) "") }}true{{ else }}{{ .Values.customOtlpEndpointTlsEnabled }}{{ end }}'
+            {{- end }}
           {{- end }}
         {{- if and .Values.customOtlpEndpointTlsCertSecret .Values.customOtlpEndpointTlsCertSecretKey }}
           - name: TLS_CERT_PATH
