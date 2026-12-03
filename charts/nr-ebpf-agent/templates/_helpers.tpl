@@ -70,13 +70,6 @@ Return the cluster name
 
 
 {{/*
-Create otel collector receiver endpoint
-*/}}
-{{- define "nr-otel-collector-receiver.endpoint" -}}
-{{- printf "dns:///%s.%s.svc.%s:%v" (include "otel-collector.service.name" .) .Release.Namespace .Values.kubernetesClusterDomain .Values.otelCollector.receiverPort }}
-{{- end }}
-
-{{/*
 Validates that user-provided tags don't contain "agent-" prefix for chart version >= 0.4.0
 Also validates agent version compatibility for chart version >= 1.0.0
 */}}
@@ -162,11 +155,10 @@ which contains pre-built kernel headers matching the RHCOS kernel.
 Validate the user inputted quantile when sampling by latency.
 */}}
 {{- define "validate.samplingLatency" -}}
-{{- $validOptions := list "" "p1" "p10" "p50" "p90" "p99" -}}
 {{- $protocol := .protocol -}}
 {{- $latency := .latency -}}
-{{- if not (has $latency $validOptions) -}}
-{{- fail (printf "Invalid samplingLatency '%s' for protocol '%s'. Valid options are: %v" $latency $protocol $validOptions) -}}
+{{- if and (ne $latency "") (not (regexMatch "^p([0-9]|[1-9][0-9])$" $latency)) -}}
+{{- fail (printf "Invalid samplingLatency '%s' for protocol '%s'. Valid options are: p0-p99 (e.g. p0, p1, p10, p50, p90, p99)" $latency $protocol) -}}
 {{- end -}}
 {{- end -}}
 
@@ -182,15 +174,6 @@ Validate the user inputted value when sampling by error rate.
 {{- end -}}
 {{- end -}}
 
-{{/*
-Validate that receiverPort is not less than 1024 (privileged port range).
-*/}}
-{{- define "validate.receiverPort" -}}
-{{- $port := .Values.otelCollector.receiverPort | int -}}
-{{- if lt $port 1025 -}}
-{{- fail (printf "Error: receiverPort must be > 1024 (got %d). Ports below 1024 are privileged ports and should not be used." $port) -}}
-{{- end -}}
-{{- end -}}
 
 {{/*
 Return the log level.
@@ -241,7 +224,7 @@ Generate environment variables for protocols configuration including enabled/dis
     {{- if and (eq $config.spans.enabled true) (hasKey $config.spans "samplingLatency") }}
       {{- include "validate.samplingLatency" (dict "protocol" $protocol "latency" $config.spans.samplingLatency) }}
 - name: PROTOCOLS_{{ upper $protocol }}_SPANS_SAMPLING_LATENCY
-  value: "{{ $config.spans.samplingLatency | regexMatch "p1|p10|p50|p90|p99" | ternary $config.spans.samplingLatency "" }}"
+  value: "{{ $config.spans.samplingLatency }}"
     {{- end }}
   {{- end }}
   {{- end }}

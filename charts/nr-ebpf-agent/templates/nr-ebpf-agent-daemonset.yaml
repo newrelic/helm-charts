@@ -1,3 +1,4 @@
+{{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
 ---
 {{- if or (and .Values.customOtlpEndpointTlsCertSecret (not .Values.customOtlpEndpointTlsCertSecretKey)) (and (not .Values.customOtlpEndpointTlsCertSecret) .Values.customOtlpEndpointTlsCertSecretKey) }}
   {{- fail "Both customOtlpEndpointTlsCertSecret and customOtlpEndpointTlsCertSecretKey must be provided together." }}
@@ -67,12 +68,15 @@ spec:
         image: {{ include "nr-ebpf-agent.ebpfAgent.image" . }}
         imagePullPolicy: {{ include "nr-ebpf-agent.ebpfAgent.imagePullPolicy" . }}
         resources: {{ .Values.ebpfAgent.resources | toYaml | nindent 10 }}
-        {{- $agentEnv := .Values.ebpfAgent.env | default dict }}
+        {{- /* ebpfAgent.env minus the keys the chart manages; those are dropped and reported in NOTES.txt. */}}
+        {{- $agentEnv := dict }}
+        {{- include "nr-ebpf-agent.protected.userMap" (dict "context" . "path" "ebpfAgent.env" "into" $agentEnv) }}
         ports:
             - name: http
               containerPort: 9445
               protocol: TCP
         env:
+          {{- /* Adding a chart-managed variable? Protect it in "nr-ebpf-agent.protectedValues" (_protected.tpl). */}}
           - name: PL_HOST_PATH
             value: "/host"
           - name: PL_STIRLING_SOURCES
@@ -115,7 +119,11 @@ spec:
           {{- /* ebpfAgent.env may replace OTLP_ENDPOINT and TLS_ENABLED; it's rendered at the end. */}}
           {{- if not (hasKey $agentEnv "OTLP_ENDPOINT") }}
           - name: OTLP_ENDPOINT
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: "127.0.0.1:{{ .Values.nrdotCollector.otlpReceiver.grpcPort }}"
+            {{- else }}
             value: {{ include "newrelic.common.otlp_endpoint" . | trimPrefix "https://" }}:443
+            {{- end }}
           {{- end }}
           {{- /* Explicit metadataEndpoint wins; otherwise derive from region (covers US/EU/JP/GOV).
                Skipped when customOtlpEndpoint is set and no explicit metadataEndpoint is provided
@@ -133,17 +141,25 @@ spec:
           - name: METADATA_TLS_CERT_PATH
             value: "{{ .Values.metadataTlsCertPath }}"
           {{- end }}
-          {{- if .Values.namespaceLicenseKeys }}
-          # Multi-account routing map for the agent's own data.
+          {{- if or .Values.namespaceLicenseKeys .Values.customSecretNamespaceLicenseKeys }}
           - name: NAMESPACE_LICENSE_KEY_MAP
             valueFrom:
               secretKeyRef:
+                {{- if .Values.namespaceLicenseKeys }}
                 name: nr-ebpf-agent-secrets
                 key: NAMESPACE_LICENSE_KEY_MAP
+                {{- else }}
+                name: {{ .Values.customSecretNamespaceLicenseKeys }}
+                key: NAMESPACE_LICENSE_KEY_MAP
+                {{- end }}
           {{- end }}
           {{- if not (hasKey $agentEnv "TLS_ENABLED") }}
           - name: TLS_ENABLED
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: "false"
+            {{- else }}
             value: '{{ if or (kindIs "invalid" .Values.customOtlpEndpointTlsEnabled) (eq (toString .Values.customOtlpEndpointTlsEnabled) "") }}true{{ else }}{{ .Values.customOtlpEndpointTlsEnabled }}{{ end }}'
+            {{- end }}
           {{- end }}
         {{- if and .Values.customOtlpEndpointTlsCertSecret .Values.customOtlpEndpointTlsCertSecretKey }}
           - name: TLS_CERT_PATH
@@ -196,6 +212,26 @@ spec:
             value: "{{ .Values.processStats.lowDataModeIntervalSeconds | default 60 }}"
           - name: GENAI_CAPTURE_MESSAGE_CONTENT
             value: "{{ if hasKey .Values "genAICaptureMessageContent" }}{{ .Values.genAICaptureMessageContent }}{{ else }}false{{ end }}"
+          - name: ENTITY_ENDPOINT_ENABLED
+            value: "{{ .Values.entityEndpointEnabled | default true }}"
+          - name: HIGH_SECURITY_MODE
+            value: "{{ .Values.highSecurityMode | default false }}"
+          - name: ENABLE_AGENT_METADATA_REPORTING
+            value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
+          {{- if .Values.httpPathNormalizationPatterns }}
+          - name: HTTP_PATH_NORMALIZATION_PATTERNS
+            value: "{{ .Values.httpPathNormalizationPatterns | join "|" }}"
+          {{- end }}
+          - name: HTTP_BODY_LIMIT_BYTES
+            value: "{{ .Values.httpBodyLimitBytes }}"
+          {{- if hasKey .Values.protocols.websocket "includeServerLocalPort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_SERVER_LOCAL_PORT
+            value: "{{ .Values.protocols.websocket.includeServerLocalPort }}"
+          {{- end }}
+          {{- if hasKey .Values.protocols.websocket "includeClientRemotePort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_CLIENT_REMOTE_PORT
+            value: "{{ .Values.protocols.websocket.includeClientRemotePort }}"
+          {{- end }}
 
           {{- if or .Values.otlpProxy.host .Values.otlpProxy.url }}
           {{- if .Values.otlpProxy.host }}
