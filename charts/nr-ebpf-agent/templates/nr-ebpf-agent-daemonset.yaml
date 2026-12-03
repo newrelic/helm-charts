@@ -217,7 +217,7 @@ spec:
           - name: HIGH_SECURITY_MODE
             value: "{{ .Values.highSecurityMode | default false }}"
           - name: ENABLE_AGENT_METADATA_REPORTING
-            value: "true"
+            value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
           {{- if .Values.httpPathNormalizationPatterns }}
           - name: HTTP_PATH_NORMALIZATION_PATTERNS
             value: "{{ .Values.httpPathNormalizationPatterns | join "|" }}"
