@@ -28,9 +28,13 @@ tests:
           path: data["pernode.yaml"]
           pattern: 'Concat\(\["External", span\.attributes\["server\.address"\], "gRPC", span\.attributes\["rpc\.method"\]\], "/"\)\) where span\.kind\.string == "Client" and span\.attributes\["rpc\.system\.name"\] == "grpc" and span\.attributes\["server\.address"\] != nil'
 
-  - it: runs in traces/otlp after the service-id processors and before transform/otlp
+  - it: runs in traces/otlp before transform/otlp when serviceId is disabled
     set:
       <<: *base
+      nrdotCollector:
+        enabled: true
+        serviceId:
+          enabled: false
     asserts:
       - matchRegex:
           path: data["pernode.yaml"]
@@ -55,6 +59,9 @@ tests:
       nrdotCollector:
         enabled: true
         otlpReceiver:
+          enabled: false
+        # serviceId defaults on and the template rejects it without the OTLP receiver.
+        serviceId:
           enabled: false
     asserts:
       - notMatchRegex:
