@@ -10,13 +10,12 @@
 # k8s events) — the nri-kubernetes replacement half of the agent. When disabled,
 # only the eBPF agent runs (no K8s infra collection); zero added overhead.
 # -- Kubernetes infrastructure monitoring via eBPF+nrdot (the nri-kubernetes
-# replacement). This is a convenience alias for the "Enable eBPF for K8s
-# infrastructure" choice: setting `infra.enabled: true` turns on the nrdot
-# collector (`nrdotCollector.enabled`) and eBPF-agent host stats
-# (`reportInfra: auto`), using `nrdotCollector` defaults for everything else
-# (its own kube-state-metrics, direct egress, low-data-mode). Advanced users can
-# ignore this and drive `nrdotCollector.*` / `reportInfra` directly — those keys
-# still work and take precedence.
+# replacement), for the whole unit: the eBPF agent's infra metrics and the nrdot
+# collectors (per-node, cluster, control plane, KSM).
+#   false  - no infra (default). OBI/profiler can still run the per-node collector for OTLP.
+#   true   - always report infra.
+#   "auto" - report infra unless a traditional infra agent (nri-kubernetes /
+#            newrelic-infrastructure) runs in the cluster; the infra-watcher re-checks.
 #
 # Platform capability (eBPF needs a supported kernel/OS/arch + privilege) is
 # gated BEFORE install — by the install wizard's config-time platform check and the
@@ -27,6 +26,23 @@
 # paths are held to the same behavior for parity.
 infra:
   enabled: true
+
+# eBPF-infra stand-down (`infra.enabled: auto`): if a traditional infra agent runs anywhere in
+# the cluster, this chart reports no infra. Each pod decides at start; the watcher in the
+# cluster collector pod re-checks and restarts pods that decided otherwise. See _infra_detection.tpl.
+infraDetection:
+  # -- Decision when the K8s API is unreachable or RBAC-denied: "report" or "suppress".
+  onError: report
+  watcher:
+    # -- Seconds between re-checks. A change is confirmed 60 s later before any restart. 0 turns the watcher off.
+    intervalSeconds: 300
+    # -- infra-watcher container resources.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
 
 nrdotCollector:
   goGC: 30
@@ -186,4 +202,11 @@ nrdotCollector:
     # only needs one schedulable node, so it does NOT inherit the tolerate-all default.
     # Set this only if every node in your cluster is tainted (e.g. dedicated node pools).
     tolerations: []
+    # The cluster collector has its own ServiceAccount, `<release>-nr-ebpf-agent-nrdot-cluster`,
+    # so the infra-watcher's restart permission never reaches the agent's. It doesn't follow
+    # `serviceAccount.create`, which covers only the agent's.
+    serviceAccount:
+      # -- Create the cluster collector's ServiceAccount. Set false only if you pre-create it;
+      # the chart still creates its roles and bindings.
+      create: true
 

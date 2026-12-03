@@ -34,9 +34,21 @@ rules:
   - get
   - watch
   - list
+{{- if (include "nr-ebpf-agent.infraDetection.any" .) }}
+# infraDetection: the detect-infra init container lists DaemonSets and Deployments
+# cluster-wide (nri-kubernetes' KSM component is a Deployment).
+- apiGroups:
+  - "apps"
+  resources:
+  - daemonsets
+  - deployments
+  verbs:
+  - get
+  - list
+{{- end }}
 {{- if (include "nr-ebpf-agent.nrdotCollector.enabled" .) }}
-# nrdot collector permissions (shared by the per-node DaemonSet and the cluster
-# Deployment, which both run under this ServiceAccount):
+# nrdot collector permissions (shared by the per-node DaemonSet, which runs under this
+# ServiceAccount, and the cluster Deployment, bound below through its own):
 #  - nodes/stats, nodes/proxy: kubelet_stats receiver (kubelet API)
 #  - events: k8s_events receiver
 #  - /metrics (nonResourceURL): API server controlplane scrape (kubernetes_build_info)
@@ -85,3 +97,48 @@ subjects:
 - kind: ServiceAccount
   name: {{ include "nr-ebpf-agent.service.name" . }}
   namespace: '{{ .Release.Namespace }}'
+{{- if (include "nr-ebpf-agent.nrdot.infraEnabled" .) }}
+- kind: ServiceAccount
+  name: {{ include "nr-ebpf-agent.nrdot.clusterServiceAccountName" . }}
+  namespace: '{{ .Release.Namespace }}'
+{{- end }}
+{{- if (include "nr-ebpf-agent.infraDetection.watch" .) }}
+---
+# infra-watcher: `kubectl rollout restart` patches this chart's workloads, and only them.
+# Bound to the cluster collector's ServiceAccount alone, never the agent's.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "nr-ebpf-agent.nrdot.clusterServiceAccountName" . }}-infra-watcher
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "newrelic.common.labels" . | nindent 4 }}
+rules:
+- apiGroups:
+  - "apps"
+  resources:
+  - daemonsets
+  - deployments
+  resourceNames:
+  {{- range splitList " " (include "nr-ebpf-agent.infraDetection.watchedWorkloads" .) }}
+  - {{ (splitList "=" .) | first | splitList "/" | last }}
+  {{- end }}
+  verbs:
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "nr-ebpf-agent.nrdot.clusterServiceAccountName" . }}-infra-watcher
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "newrelic.common.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "nr-ebpf-agent.nrdot.clusterServiceAccountName" . }}-infra-watcher
+subjects:
+- kind: ServiceAccount
+  name: {{ include "nr-ebpf-agent.nrdot.clusterServiceAccountName" . }}
+  namespace: '{{ .Release.Namespace }}'
+{{- end }}

@@ -1,8 +1,9 @@
 {{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
-{{- if (include "nr-ebpf-agent.nrdotCollector.enabled" .) }}
+{{- if (include "nr-ebpf-agent.nrdot.infraEnabled" .) }}
 # Cluster-wide nrdot collector (KSM + k8s events). Single replica is REQUIRED:
 # cluster-scoped collection must happen once, else every replica duplicates it.
-# Reuses the agent ServiceAccount (RBAC extended for events + KSM scrape).
+# Has its own ServiceAccount, bound to the agent's ClusterRole, so the infra-watcher's
+# restart Role never reaches the privileged agent.
 # Exports straight to New Relic (per-namespace routing when namespaceLicenseKeys is set).
 apiVersion: apps/v1
 kind: Deployment
@@ -28,12 +29,20 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/nr-ebpf-agent-nrdot-config-cluster.yaml") . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+        {{- if or (include "nr-ebpf-agent.infraDetection.nrdot" .) (include "nr-ebpf-agent.infraDetection.watch" .) }}
+        checksum/infra-detect: {{ include (print $.Template.BasePath "/nr-ebpf-agent-infra-detect-configmap.yaml") . | sha256sum }}
+        {{- end }}
     spec:
-      serviceAccountName: {{ include "nr-ebpf-agent.service.name" . }}
+      serviceAccountName: {{ include "nr-ebpf-agent.nrdot.clusterServiceAccountName" . }}
       terminationGracePeriodSeconds: 60
       {{- with include "nr-ebpf-agent.imagePullSecrets" . }}
       imagePullSecrets:
         {{- . | nindent 8 }}
+      {{- end }}
+      {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+      # infraDetection: stages the live config, or the no-op one on "suppress".
+      initContainers:
+        {{- include "nr-ebpf-agent.infraDetection.initContainer" (dict "ctx" . "stage" (dict "src" "/temp-config/cluster.yaml" "dst" "/final-config/cluster.yaml" "standdown" "/scripts/nrdot-standdown.yaml")) | nindent 8 }}
       {{- end }}
       containers:
         - name: nrdot-collector
@@ -72,13 +81,45 @@ spec:
               value: {{ ternary $value (toJson $value) (kindIs "string" $value) | quote }}
             {{- end }}
           volumeMounts:
-            - name: nrdot-config
+            - name: {{ if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}nrdot-config-final{{ else }}nrdot-config{{ end }}
               mountPath: /etc/nrdot
               readOnly: true
+        {{- if (include "nr-ebpf-agent.infraDetection.watch" .) }}
+        # Re-runs infra detection and restarts the chart's workloads whose pods decided otherwise.
+        - name: infra-watcher
+          image: {{ include "nr-ebpf-agent.nrdot.kubectlImage" . }}
+          imagePullPolicy: {{ include "nr-ebpf-agent.nrdot.kubectlImagePullPolicy" . }}
+          command: ["/bin/sh", "/scripts/infra-watcher.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources: {{ .Values.infraDetection.watcher.resources | toYaml | nindent 12 }}
+          env:
+            - name: WATCH_INTERVAL
+              value: {{ int .Values.infraDetection.watcher.intervalSeconds | quote }}
+            - name: NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: RELEASE
+              value: {{ .Release.Name | quote }}
+            - name: WORKLOADS
+              value: {{ include "nr-ebpf-agent.infraDetection.watchedWorkloads" . | quote }}
+          volumeMounts:
+            - name: infra-detect-script
+              mountPath: /scripts
+              readOnly: true
+        {{- end }}
       volumes:
         - name: nrdot-config
           configMap:
             name: {{ include "nr-ebpf-agent.nrdot.configName.cluster" . }}
+        {{- if (include "nr-ebpf-agent.infraDetection.nrdot" .) }}
+        - name: nrdot-config-final
+          emptyDir: {}
+        {{- end }}
+        {{- if or (include "nr-ebpf-agent.infraDetection.nrdot" .) (include "nr-ebpf-agent.infraDetection.watch" .) }}
+        {{- include "nr-ebpf-agent.infraDetection.volumes" . | nindent 8 }}
+        {{- end }}
       nodeSelector:
         {{- include "nrEbpfAgent.linuxNodeSelector" . | nindent 8 }}
       {{- with include "nrEbpfAgent.clusterCollector.tolerations" . }}

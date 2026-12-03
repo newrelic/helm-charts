@@ -4,6 +4,7 @@ templates:
   - templates/nr-ebpf-agent-daemonset.yaml
   - templates/nr-ebpf-agent-nrdot-config-pernode.yaml
   - templates/secrets.yaml
+  - templates/nr-ebpf-agent-infra-detect-configmap.yaml
 release:
   name: my-release
   namespace: my-namespace
@@ -168,10 +169,13 @@ tests:
         lengthEqual:
           path: spec.template.spec.containers
           count: 1
+      # kernel-header-installer, plus detect-infra from infraDetection.
       - template: templates/nr-ebpf-agent-daemonset.yaml
-        lengthEqual:
+        notContains:
           path: spec.template.spec.initContainers
-          count: 1
+          any: true
+          content:
+            name: nrdot-get-allocatable
       - template: templates/nr-ebpf-agent-daemonset.yaml
         notContains:
           path: spec.template.spec.volumes

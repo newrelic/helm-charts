@@ -5,24 +5,28 @@ OR the `infra.enabled` UX alias is set; otherwise "" (falsy). Every template tha
 gates on the collector must go through this so the alias is honored everywhere.
 */}}
 {{- define "nr-ebpf-agent.nrdotCollector.enabled" -}}
-{{- if or .Values.nrdotCollector.enabled (default dict .Values.infra).enabled -}}true{{- end -}}
+{{- if or .Values.nrdotCollector.enabled (ne (include "nr-ebpf-agent.reportInfra" .) "false") -}}true{{- end -}}
 {{- end -}}
 
 {{/*
-Effective REPORT_INFRA value for the eBPF agent.
-An explicit, non-empty `reportInfra` always wins. When it is left empty (default),
-derive it from the `infra.enabled` alias: "auto" when infra is enabled (eBPF-only process
-and cgroup metrics; host system.* metrics come from the per-node nrdot collector), "false" otherwise.
+infra.enabled as "auto", "true" or "false": the eBPF agent's REPORT_INFRA and the nrdot
+collectors' mode (see components/nrdot.yaml).
 */}}
 {{- define "nr-ebpf-agent.reportInfra" -}}
-{{- $ri := .Values.reportInfra | toString -}}
-{{- if $ri -}}
-{{- $ri -}}
-{{- else if (default dict .Values.infra).enabled -}}
-auto
-{{- else -}}
-false
+{{- $m := (default dict .Values.infra).enabled | toString -}}
+{{- if not (has $m (list "auto" "true" "false")) -}}
+{{- fail (printf "infra.enabled must be true, false or \"auto\", got %q" $m) -}}
 {{- end -}}
+{{- $m -}}
+{{- end -}}
+
+{{/*
+The nrdot collectors follow infra.enabled like the agent: "auto" stands down when a traditional
+infra agent is present, "true" always reports, "false" reports no infra (the cluster Deployment,
+control plane and KSM aren't rendered; the per-node collector runs only its OTLP pipelines).
+*/}}
+{{- define "nr-ebpf-agent.nrdot.infraEnabled" -}}
+{{- if and (include "nr-ebpf-agent.nrdotCollector.enabled" .) (ne (include "nr-ebpf-agent.reportInfra" .) "false") -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -111,6 +115,13 @@ internalTrafficPolicy is Local, so a caller reaches the collector on its own nod
 nrdot cluster config name (Deployment).
 */}}
 {{- define "nr-ebpf-agent.nrdot.configName.cluster" -}}
+{{- printf "%s-nrdot-cluster" (include "nr-ebpf-agent.fullname" .) -}}
+{{- end -}}
+
+{{/*
+nrdot cluster collector ServiceAccount name (Deployment).
+*/}}
+{{- define "nr-ebpf-agent.nrdot.clusterServiceAccountName" -}}
 {{- printf "%s-nrdot-cluster" (include "nr-ebpf-agent.fullname" .) -}}
 {{- end -}}
 
