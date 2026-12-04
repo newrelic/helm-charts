@@ -70,10 +70,7 @@ reportApmData: "auto"
 # -- Enable network metrics reporting. When enabled, the agent collects and reports network metrics including TCP statistics. Controls network metrics reporting. Accepted values: 'true' (always send), 'false' (never send) and 'auto'
 reportNetworkMetrics: "auto"
 # -- Enable log reporting. When enabled, the agent collects and reports logs. Controls log reporting. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
-reportLogs: "auto"
-# -- Enable high security mode. When enabled, forces the strictest data-capture settings across
-# monitored features (stage 1: forces ai_monitoring.genAICaptureMessageContent off)
-highSecurityMode: false
+reportLogs: "false"
 # -- Enable agent/entity metadata reporting. When enabled (default), the agent exports agent and entity metadata to New Relic over HTTP. Set to false to disable the metadata reporting HTTP export path entirely.
 agentMetadataReporting: true
 
@@ -202,6 +199,61 @@ logDataFilters:
     # events are sampled to maintain an even distribution across the harvest cycle.
     # Default is 10000. Setting to 0 will disable.
     maxSamplesPerMinute: 10000
+
+  # -- Receive logs sent over TCP/UDP/HTTP, replacing a separate OTel/Fluent Bit collector.
+  # Each protocol is a list of entries with an "address": "<ip>:<port>" (IPv4, or bracketed IPv6
+  # like "[::1]:514"). The IP is required. Senders are matched on the exact ip:port they connect
+  # to, so "127.0.0.1:514" and "[::1]:514" are separate entries and "0.0.0.0" is not a wildcard.
+  #
+  # The agent starts a child process, nr-ebpf-logsink, that listens on each address and discards
+  # what it receives. An address that cannot start (port already in use, unreadable certificate)
+  # is skipped with a warning, and its traffic is still captured. If no address can start,
+  # nr-ebpf-logsink exits and is not restarted.
+  #
+  # TCP and HTTP take an optional per-address tls block (enabled defaults to false). With
+  # enabled: true, certFile and keyFile (PEM paths) are both required; if either is empty no
+  # listener starts, so an address never falls back to plaintext. UDP has no tls (no DTLS).
+  tcpLogReporting:
+    # -- Enable the TCP log listeners (e.g. syslog-over-TCP)
+    enabled: false
+    # -- Max concurrent TCP connections, shared by all TCP addresses. More are closed on accept.
+    maxConnections: 256
+    addresses: []
+    # Example:
+    # - address: "127.0.0.1:514"      # plaintext
+    # - address: "10.0.0.5:6514"      # TLS on this address only
+    #   tls:
+    #     enabled: true
+    #     certFile: /etc/nr-ebpf/tls/syslog.crt
+    #     keyFile: /etc/nr-ebpf/tls/syslog.key
+    #     clientCaFile: /etc/nr-ebpf/tls/ca.crt  # optional, enables mutual TLS
+  httpLogReporting:
+    # -- Enable the HTTP log listeners. Only the POST request body is used as the log message;
+    # chunked Transfer-Encoding is not supported. Addresses and tls work as for TCP.
+    enabled: false
+    # -- Max concurrent HTTP connections, shared by all HTTP addresses, separate from the TCP cap.
+    maxConnections: 256
+    addresses: []
+    # Example:
+    # - address: "127.0.0.1:8080"     # plaintext
+    # - address: "10.0.0.5:8443"      # TLS on this address only
+    #   tls:
+    #     enabled: true
+    #     certFile: /etc/nr-ebpf/tls/http.crt
+    #     keyFile: /etc/nr-ebpf/tls/http.key
+    #     clientCaFile: /etc/nr-ebpf/tls/ca.crt  # optional, enables mutual TLS
+  udpLogReporting:
+    # -- Enable the UDP log listeners (e.g. syslog-over-UDP). UDP is connectionless, so there is
+    # no maxConnections: each address is one socket and datagrams are discarded as they arrive.
+    enabled: false
+    addresses: []
+
+  # -- Capture logs a process sends to the local syslog socket.
+  syslogLogReporting:
+    enabled: false
+  # -- Capture logs a process writes to the systemd journal.
+  journaldLogReporting:
+    enabled: false
 
 # The protocols to enable for tracing in the socket_tracer. There is an ability to configure span export if it is enabled.
 # Each protocol has the flexibility to selectively enable the type of OTLP data to export.
