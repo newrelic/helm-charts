@@ -334,22 +334,22 @@ data:
           - delete_key(resource.attributes, "k8s.resourcequota.name")
           - delete_key(resource.attributes, "k8s.volume.name")
           - delete_key(resource.attributes, "k8s.pvc.name")
-          - set(resource.attributes["k8s.pod.uid"], resource.attributes["uid"])
-          - set(resource.attributes["k8s.pod.name"], resource.attributes["pod"])
-          - set(resource.attributes["k8s.container.name"], resource.attributes["container"])
-          - set(resource.attributes["k8s.namespace.name"], resource.attributes["namespace"])
-          - set(resource.attributes["k8s.node.name"], resource.attributes["node"])
-          - set(resource.attributes["k8s.deployment.name"], resource.attributes["deployment"])
-          - set(resource.attributes["k8s.replicaset.name"], resource.attributes["replicaset"])
-          - set(resource.attributes["k8s.statefulset.name"], resource.attributes["statefulset"])
-          - set(resource.attributes["k8s.daemonset.name"], resource.attributes["daemonset"])
-          - set(resource.attributes["k8s.replicationcontroller.name"], resource.attributes["replicationcontroller"])
-          - set(resource.attributes["k8s.job.name"], resource.attributes["job_name"])
-          - set(resource.attributes["k8s.cronjob.name"], resource.attributes["cronjob"])
-          - set(resource.attributes["k8s.hpa.name"], resource.attributes["horizontalpodautoscaler"])
-          - set(resource.attributes["k8s.resourcequota.name"], resource.attributes["resourcequota"])
-          - set(resource.attributes["k8s.volume.name"], resource.attributes["persistentvolume"])
-          - set(resource.attributes["k8s.pvc.name"], resource.attributes["persistentvolumeclaim"])
+          - set(resource.attributes["k8s.pod.uid"], resource.attributes["uid"]) where resource.attributes["uid"] != nil
+          - set(resource.attributes["k8s.pod.name"], resource.attributes["pod"]) where resource.attributes["pod"] != nil
+          - set(resource.attributes["k8s.container.name"], resource.attributes["container"]) where resource.attributes["container"] != nil
+          - set(resource.attributes["k8s.namespace.name"], resource.attributes["namespace"]) where resource.attributes["namespace"] != nil
+          - set(resource.attributes["k8s.node.name"], resource.attributes["node"]) where resource.attributes["node"] != nil
+          - set(resource.attributes["k8s.deployment.name"], resource.attributes["deployment"]) where resource.attributes["deployment"] != nil
+          - set(resource.attributes["k8s.replicaset.name"], resource.attributes["replicaset"]) where resource.attributes["replicaset"] != nil
+          - set(resource.attributes["k8s.statefulset.name"], resource.attributes["statefulset"]) where resource.attributes["statefulset"] != nil
+          - set(resource.attributes["k8s.daemonset.name"], resource.attributes["daemonset"]) where resource.attributes["daemonset"] != nil
+          - set(resource.attributes["k8s.replicationcontroller.name"], resource.attributes["replicationcontroller"]) where resource.attributes["replicationcontroller"] != nil
+          - set(resource.attributes["k8s.job.name"], resource.attributes["job_name"]) where resource.attributes["job_name"] != nil
+          - set(resource.attributes["k8s.cronjob.name"], resource.attributes["cronjob"]) where resource.attributes["cronjob"] != nil
+          - set(resource.attributes["k8s.hpa.name"], resource.attributes["horizontalpodautoscaler"]) where resource.attributes["horizontalpodautoscaler"] != nil
+          - set(resource.attributes["k8s.resourcequota.name"], resource.attributes["resourcequota"]) where resource.attributes["resourcequota"] != nil
+          - set(resource.attributes["k8s.volume.name"], resource.attributes["persistentvolume"]) where resource.attributes["persistentvolume"] != nil
+          - set(resource.attributes["k8s.pvc.name"], resource.attributes["persistentvolumeclaim"]) where resource.attributes["persistentvolumeclaim"] != nil
           - delete_key(resource.attributes, "uid")
           - delete_key(resource.attributes, "pod")
           - delete_key(resource.attributes, "container")
@@ -368,7 +368,7 @@ data:
           - delete_key(resource.attributes, "persistentvolumeclaim")
       transform/ksm_datapoints:
         metric_statements:
-          - set(resource.attributes["k8s.volume.name"], datapoint.attributes["volumename"])
+          - set(resource.attributes["k8s.volume.name"], datapoint.attributes["volumename"]) where datapoint.attributes["volumename"] != nil
           - delete_key(datapoint.attributes, "volumename")
       k8s_attributes:
         auth_type: serviceAccount

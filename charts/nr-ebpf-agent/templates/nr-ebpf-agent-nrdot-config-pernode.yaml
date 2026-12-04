@@ -634,10 +634,10 @@ data:
           - delete_key(resource.attributes, "k8s.namespace.name")
           - delete_key(resource.attributes, "k8s.container.name")
           - delete_key(resource.attributes, "k8s.node.name")
-          - set(resource.attributes["k8s.pod.name"], resource.attributes["pod"])
-          - set(resource.attributes["k8s.namespace.name"], resource.attributes["namespace"])
-          - set(resource.attributes["k8s.container.name"], resource.attributes["container"])
-          - set(resource.attributes["k8s.node.name"], resource.attributes["node"])
+          - set(resource.attributes["k8s.pod.name"], resource.attributes["pod"]) where resource.attributes["pod"] != nil
+          - set(resource.attributes["k8s.namespace.name"], resource.attributes["namespace"]) where resource.attributes["namespace"] != nil
+          - set(resource.attributes["k8s.container.name"], resource.attributes["container"]) where resource.attributes["container"] != nil
+          - set(resource.attributes["k8s.node.name"], resource.attributes["node"]) where resource.attributes["node"] != nil
           - delete_key(resource.attributes, "pod")
           - delete_key(resource.attributes, "namespace")
           - delete_key(resource.attributes, "container")
