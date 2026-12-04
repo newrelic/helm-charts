@@ -34,6 +34,12 @@ nrdotCollector:
     repository: alpine/k8s
     tag: "1.32.3"
   sidecar:
+    # -- OHI/discovery injection (per-node collector): merge-delta spliced into the base
+    # config. Optional map keys: receivers, processors, extensions, pipelines.
+    configMap:
+      extraConfig: {}
+    # -- Map of Secret name -> {}; each becomes an optional envFrom secretRef (satisfies ${env:X} in extraConfig).
+    extraEnvFromSecrets: {}
     resources:
       limits:
         memory: 512Mi
