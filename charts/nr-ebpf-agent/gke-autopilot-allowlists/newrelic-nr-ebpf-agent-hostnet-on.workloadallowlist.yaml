@@ -10,12 +10,12 @@ metadata:
   name: newrelic-nr-ebpf-agent-hostnet-on
   annotations:
     autopilot.gke.io/no-connect: "true"
-    # provenance — informational only, not part of matchingCriteria (last live-verified)
-    newrelic.com/tested-chart-version: "1.6.1"
-    newrelic.com/tested-app-version: "1.6.0"
-    newrelic.com/tested-images: "newrelic/newrelic-ebpf-agent:1.6.0; newrelic/newrelic-ebpf-agent:agent-base-image-latest"
-    newrelic.com/tested-gke-version: "1.35.6-gke.125x000"
-    newrelic.com/tested-date: "2026-09-09"
+    # provenance (comments, not annotations: Warden requires every CR annotation on the pod; last live-verified)
+    # tested-chart-version: 1.6.1
+    # tested-app-version: 1.6.0
+    # tested-images: newrelic/newrelic-ebpf-agent:1.6.0; newrelic/newrelic-ebpf-agent:agent-base-image-latest
+    # tested-gke-version: 1.35.8-gke.1796000
+    # tested-date: 2026-10-23
 exemptions:
   - autogke-disallow-privilege
   - autogke-disallow-hostnamespaces
@@ -25,7 +25,7 @@ matchingCriteria:
   hostPID: true
   initContainers:
     - name: kernel-header-installer
-      image: ^(.*/)?newrelic/newrelic-ebpf-agent$
+      image: ^(docker\.io/)?newrelic/newrelic-ebpf-agent$
       command:
         - /scripts/install-headers.sh
       securityContext:
@@ -42,9 +42,10 @@ matchingCriteria:
           readOnly: false
   containers:
     - name: nr-ebpf-agent
-      image: ^(.*/)?newrelic/newrelic-ebpf-agent$
+      image: ^(docker\.io/)?newrelic/newrelic-ebpf-agent$
       env:
-        - name: ^PL_.*$
+        - name: PL_HOST_PATH
+        - name: PL_STIRLING_SOURCES
         - name: ^NEW_RELIC_.*$
         - name: ^PROTOCOLS_.*$
         - name: ^REPORT_.*$
@@ -52,7 +53,10 @@ matchingCriteria:
         - name: ^DROP_.*$
         - name: ^KEEP_.*$
         - name: ^APPLICATION_.*$
-        - name: ^.*_REPORTING$
+        - name: APM_DATA_REPORTING
+        - name: ENABLE_AGENT_METADATA_REPORTING
+        - name: JVM_METRICS_REPORTING
+        - name: TCP_STATS_REPORTING
         - name: KUBERNETES_CLUSTER_DOMAIN
         - name: DEPLOYMENT_NAME
         - name: HOST_IP
@@ -71,7 +75,7 @@ matchingCriteria:
           readOnly: true
         - name: sys-volume
           mountPath: /sys
-          readOnly: true
+          readOnly: false
         - name: kernel-headers-volume
           mountPath: /kernel-headers
           readOnly: true
