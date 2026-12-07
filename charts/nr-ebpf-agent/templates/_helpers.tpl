@@ -294,54 +294,6 @@ Precedence: chart-level (ebpfAgent.image.pullPolicy) > global (global.images.pul
 {{- end }}
 
 {{/*
-Return the full image reference for the OBI container.
-Precedence: chart-level (obi.image.registry) > global (global.images.registry) > default (docker.io)
-*/}}
-{{- define "nr-ebpf-agent.obi.image" -}}
-{{- $registry := .Values.obi.image.registry -}}
-{{- if not $registry -}}
-  {{- if and .Values.global .Values.global.images .Values.global.images.registry -}}
-    {{- $registry = .Values.global.images.registry -}}
-  {{- else -}}
-    {{- $registry = "docker.io" -}}
-  {{- end -}}
-{{- end -}}
-{{- printf "%s/%s:%s" $registry .Values.obi.image.repository .Values.obi.image.tag -}}
-{{- end }}
-
-{{/*
-Return the imagePullPolicy for the OBI container.
-Precedence: chart-level (obi.image.pullPolicy) > global (global.images.pullPolicy) > default (IfNotPresent)
-*/}}
-{{- define "nr-ebpf-agent.obi.imagePullPolicy" -}}
-{{- if .Values.obi.image.pullPolicy }}
-  {{- .Values.obi.image.pullPolicy -}}
-{{- else if and .Values.global (hasKey .Values.global "images") (hasKey .Values.global.images "pullPolicy") .Values.global.images.pullPolicy }}
-  {{- .Values.global.images.pullPolicy -}}
-{{- else }}
-  {{- "IfNotPresent" -}}
-{{- end }}
-{{- end }}
-
-{{/*
-OBI exports OTLP to the per-node nrdot collector's receiver through its Service, so it needs
-that collector with nrdotCollector.otlpReceiver enabled.
-*/}}
-{{- define "nr-ebpf-agent.obi.validate" -}}
-{{- $otlp := .Values.nrdotCollector.otlpReceiver | default dict -}}
-{{- if not (and (include "nr-ebpf-agent.nrdotCollector.enabled" .) $otlp.enabled) -}}
-  {{- fail "obi.enabled needs the per-node nrdot collector (infra.enabled or nrdotCollector.enabled) with nrdotCollector.otlpReceiver.enabled: OBI exports its OTLP there." -}}
-{{- end -}}
-{{- $configData := .Values.obi.config.data | default dict -}}
-{{- if and (kindIs "map" $configData) (not (empty $configData)) -}}
-  {{- $extObi := dig "extensions" "obi" dict $configData -}}
-  {{- if hasKey $extObi "version" -}}
-    {{- fail "nr-ebpf-agent: obi.config.data is a v2 config (extensions.obi.version is set). OBI v1.0.0 ignores all obi.env settings (including OTEL_TRACES_SAMPLER_ARG, OTEL_EBPF_OPEN_PORT, OTEL_EBPF_KUBE_CLUSTER_NAME) when loading a v2 config. Use the OBI migration guide to reference these values as ${VAR} in your v2 config fields, or switch to a v1 config (remove extensions.obi.version)." -}}
-  {{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 Return the profiler image name.
 Precedence: chart-level (profiler.image.registry) > global (global.images.registry) > default (docker.io)
 */}}

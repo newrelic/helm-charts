@@ -140,12 +140,11 @@ nrdotCollector:
       tag: "v2.13.0"
       pullPolicy: IfNotPresent
   # -- OTLP receiver on the per-node collector. The eBPF agent (hostNetwork) can reach it on
-  # 127.0.0.1; OBI, the profiler and other pods reach it through the per-node Service
+  # 127.0.0.1; the profiler and other pods reach it through the per-node Service
   # `<release>-nrdot-pernode` (internalTrafficPolicy: Local, so a pod reaches only the collector
   # on its own node). Binds 0.0.0.0 on the node and is unauthenticated: restrict node ingress on
   # these ports (security groups / NetworkPolicy) to the sources you trust. The ports are taken
   # on the node. Data is routed by `k8s.namespace.name` like the rest (`namespaceLicenseKeys`).
-  # Required by `obi.enabled`.
   otlpReceiver:
     # -- Run the OTLP receiver, its traces/metrics/logs pipelines and the per-node Service.
     enabled: true

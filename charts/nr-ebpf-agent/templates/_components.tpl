@@ -3,7 +3,7 @@ Per-component default values.
 
 Helm only auto-loads values.yaml, which holds the settings shared by all
 components. Each component keeps its defaults in its own file under
-components/ (ebpf-agent.yaml, nrdot.yaml, obi.yaml, profiler.yaml, ...).
+components/ (ebpf-agent.yaml, nrdot.yaml, profiler.yaml, ...).
 "nr-ebpf-agent.loadComponentDefaults" merges those files UNDER .Values, so
 anything the user sets (values.yaml overrides, -f, --set, parent charts such as
 nri-bundle, Agent Control) always takes precedence. Component files only fill
@@ -40,7 +40,7 @@ Deep-merge "src" (defaults) into "dst" (user values), in place. A key is
 copied only when dst doesn't have it, and maps are merged recursively. dst
 values always win, including false, 0 and "". That's why this doesn't use
 sprig merge/mergeOverwrite: those treat such values as empty, so e.g. a user's
-`obi.enabled: false` would be replaced by a default of true.
+`profiler.enabled: false` would be replaced by a default of true.
 */}}
 {{- define "nr-ebpf-agent.mergeDefaults" -}}
 {{- $dst := .dst -}}

@@ -1,7 +1,7 @@
 {{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
 {{- if (include "nr-ebpf-agent.nrdotCollector.enabled" .) }}
 # Per-node nrdot collector: host and process metrics, kubelet_stats, cAdvisor, and OTLP
-# from the eBPF agent and OBI. Non-privileged; reuses the agent ServiceAccount (RBAC
+# from the eBPF agent. Non-privileged; reuses the agent ServiceAccount (RBAC
 # extended for nodes/stats, nodes/proxy) and the agent's pod-level settings (tolerations,
 # affinity, nodeSelector, pod securityContext, annotations), so it runs on every node the
 # agent does. The agent no longer emits host system.* metrics, so a node without this pod
@@ -9,7 +9,7 @@
 # hostNetwork is required: system.network.* is read from /hostfs/proc/net/dev, which the
 # kernel resolves to the reader's network namespace (/proc/net -> self/net); host.name is
 # the OS hostname of the pod's UTS namespace; and the agent reaches the OTLP receiver on
-# loopback (OBI and the profiler go through the per-node Service, which forwards to the node
+# loopback (the profiler goes through the per-node Service, which forwards to the node
 # IP). hostPID is not: host and process data come from the host's /proc under /hostfs
 # (hostmetrics root_path).
 apiVersion: apps/v1

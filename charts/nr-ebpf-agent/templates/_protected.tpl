@@ -2,7 +2,7 @@
 Protected values: keys the chart manages itself inside user-editable maps.
 
 Users may add their own entries to the component env maps (`ebpfAgent.env`,
-`nrdotCollector.env`, `obi.env`, `profiler.env`). Some of those keys are set by the chart (OTLP endpoint and headers, license key, cluster
+`nrdotCollector.env`, `profiler.env`). Some of those keys are set by the chart (OTLP endpoint and headers, license key, cluster
 name, ...) and must never be replaced. If a user sets one, the chart drops the user's
 value, keeps its own, and prints a WARNING in the install/upgrade notes (NOTES.txt).
 
@@ -23,16 +23,6 @@ Component defaults (components/*.yaml) must not contain protected keys; the
 "NOTES is empty by default" unit test catches that.
 */}}
 {{- define "nr-ebpf-agent.protectedValues" -}}
-# OBI container (templates/nr-ebpf-agent-obi-daemonset.yaml).
-obi.env:
-  keys:
-    - OTEL_EXPORTER_OTLP_ENDPOINT
-    - OTEL_EXPORTER_OTLP_HTTP_ENDPOINT
-    - OTEL_EXPORTER_OTLP_PROTOCOL
-    - OTEL_EXPORTER_OTLP_HEADERS
-    - NEW_RELIC_LICENSE_KEY
-    - OTEL_EBPF_KUBE_CLUSTER_NAME
-
 # eBPF agent container (templates/nr-ebpf-agent-daemonset.yaml). Nothing protected:
 # every ebpfAgent.env entry is applied (OTLP_ENDPOINT, METADATA_ENDPOINT and TLS_ENABLED
 # replace the chart's values). Add keys here if that changes.
@@ -76,7 +66,7 @@ Returns "true" if (dict "rule" <registry entry> "key" <key>) names a protected k
 
 {{/*
 Splits the user's map at a values path into its allowed and protected keys.
-Args (dict): context (root), path (e.g. "obi.env"), allowed (dict to fill),
+Args (dict): context (root), path (e.g. "profiler.env"), allowed (dict to fill),
 dropped (dict to fill). Fills the dicts in place, so value types are preserved.
 */}}
 {{- define "nr-ebpf-agent.protected.split" -}}
