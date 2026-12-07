@@ -58,6 +58,35 @@ tests:
       - matchRegex:
           path: data["fluent-bit.yaml"]
           pattern: "name: nest"
+  - it: "falls back to the default filters in YAML when lowDataModeFilters is empty"
+    template: templates/configmap.yaml
+    set:
+      lowDataMode: true
+      fluentBit:
+        yamlConfig:
+          lowDataModeFilters: null
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "kubernetes-enricher"
+      - notMatchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "labels: off"
+  - it: "falls back to the default filters in classic when lowDataModeFilters is empty"
+    template: templates/configmap.yaml
+    set:
+      lowDataMode: true
+      fluentBit:
+        yamlConfig: null
+        config:
+          lowDataModeFilters: null
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.conf"]
+          pattern: "kubernetes-enricher"
+      - notMatchRegex:
+          path: data["fluent-bit.conf"]
+          pattern: "Labels +Off"
   - it: "does not log a deprecation warning with the defaults"
     template: templates/configmap.yaml
     asserts:

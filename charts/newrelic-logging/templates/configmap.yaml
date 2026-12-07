@@ -2,7 +2,7 @@
 {{- $format := include "newrelic-logging.fluentBit.format" . -}}
 {{- $config := get .Values.fluentBit (ternary "config" "yamlConfig" (eq $format "classic")) | default dict -}}
 {{- $filtersKey := "filters" -}}
-{{- if include "newrelic-logging.lowDataMode" . -}}
+{{- if and (include "newrelic-logging.lowDataMode" .) (get $config "lowDataModeFilters") -}}
   {{- $filtersKey = "lowDataModeFilters" -}}
 {{- end -}}
 apiVersion: v1
