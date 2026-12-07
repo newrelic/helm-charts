@@ -213,7 +213,7 @@ spec:
           - name: GENAI_CAPTURE_MESSAGE_CONTENT
             value: "{{ if hasKey .Values "genAICaptureMessageContent" }}{{ .Values.genAICaptureMessageContent }}{{ else }}false{{ end }}"
           - name: ENTITY_ENDPOINT_ENABLED
-            value: "{{ .Values.entityEndpointEnabled | default true }}"
+            value: "{{ if and (include "nr-ebpf-agent.nrdotCollector.enabled" .) .Values.nrdotCollector.serviceId.enabled }}true{{ else }}false{{ end }}"
           - name: HIGH_SECURITY_MODE
             value: "{{ .Values.highSecurityMode | default false }}"
           - name: ENABLE_AGENT_METADATA_REPORTING
