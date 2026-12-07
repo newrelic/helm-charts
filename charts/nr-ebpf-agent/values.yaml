@@ -70,7 +70,10 @@ reportApmData: "auto"
 # -- Enable network metrics reporting. When enabled, the agent collects and reports network metrics including TCP statistics. Controls network metrics reporting. Accepted values: 'true' (always send), 'false' (never send) and 'auto'
 reportNetworkMetrics: "auto"
 # -- Enable log reporting. When enabled, the agent collects and reports logs. Controls log reporting. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
-reportLogs: "false"
+reportLogs: "auto"
+# -- Enable high security mode. When enabled, forces the strictest data-capture settings across
+# monitored features (stage 1: forces ai_monitoring.genAICaptureMessageContent off)
+highSecurityMode: false
 # -- Enable agent/entity metadata reporting. When enabled (default), the agent exports agent and entity metadata to New Relic over HTTP. Set to false to disable the metadata reporting HTTP export path entirely.
 agentMetadataReporting: true
 
@@ -202,8 +205,13 @@ logDataFilters:
 
   # -- Receive logs sent over TCP/UDP/HTTP, replacing a separate OTel/Fluent Bit collector.
   # Each protocol is a list of entries with an "address": "<ip>:<port>" (IPv4, or bracketed IPv6
-  # like "[::1]:514"). The IP is required. Senders are matched on the exact ip:port they connect
-  # to, so "127.0.0.1:514" and "[::1]:514" are separate entries and "0.0.0.0" is not a wildcard.
+  # like "[::1]:514"), or ":<port>" ("514" also works). An "<ip>:<port>" entry matches senders
+  # that connect to exactly that ip:port, so "127.0.0.1:514" and "[::1]:514" are separate entries
+  # and "0.0.0.0" is not a wildcard. A ":<port>" entry listens on every local address (IPv4 and
+  # IPv6) and matches senders that connect to that port on any address of this host, so one value
+  # covers 127.0.0.1 and the node IP. A Service ClusterIP is not a local address and needs its
+  # own "<ip>:<port>" entry. A sender in another network namespace (a pod) that dials 127.0.0.1
+  # is matched but cannot connect, because its loopback is not the host's.
   #
   # The agent starts a child process, nr-ebpf-logsink, that listens on each address and discards
   # what it receives. An address that cannot start (port already in use, unreadable certificate)
@@ -221,6 +229,7 @@ logDataFilters:
     addresses: []
     # Example:
     # - address: "127.0.0.1:514"      # plaintext
+    # - address: ":6515"             # every local address
     # - address: "10.0.0.5:6514"      # TLS on this address only
     #   tls:
     #     enabled: true
