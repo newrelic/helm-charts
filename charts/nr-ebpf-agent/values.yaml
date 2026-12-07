@@ -242,7 +242,7 @@ logDataFilters:
     #     secretName: syslog-tls     # required
     #     certKey: tls.crt           # optional, default tls.crt
     #     keyKey: tls.key            # optional, default tls.key
-    #     clientCaKey: ca.crt        # optional, no default; setting it enables mutual TLS
+    #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
   httpLogReporting:
     # -- Enable the HTTP log listeners. Only the POST request body is used as the log message;
     # chunked Transfer-Encoding is not supported. Addresses and tls work as for TCP.
@@ -255,7 +255,10 @@ logDataFilters:
     # - address: "10.0.0.5:8443"      # TLS on this address only
     #   tls:
     #     enabled: true
-    #     secretName: http-tls       # required; same keys as for TCP
+    #     secretName: http-tls       # required
+    #     certKey: tls.crt           # optional, default tls.crt
+    #     keyKey: tls.key            # optional, default tls.key
+    #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
   udpLogReporting:
     # -- Enable the UDP log listeners (e.g. syslog-over-UDP). UDP is connectionless, so there is
     # no maxConnections: each address is one socket and datagrams are discarded as they arrive.
