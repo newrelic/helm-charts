@@ -106,6 +106,15 @@ spec:
         - name: kube-state-metrics
           image: "{{ $ksm.image.repository }}:{{ $ksm.image.tag }}"
           imagePullPolicy: {{ $ksm.image.pullPolicy }}
+          {{- if or $ksm.metricLabelsAllowlist $ksm.metricAnnotationsAllowList }}
+          args:
+            {{- if $ksm.metricLabelsAllowlist }}
+            - --metric-labels-allowlist={{ $ksm.metricLabelsAllowlist | join "," }}
+            {{- end }}
+            {{- if $ksm.metricAnnotationsAllowList }}
+            - --metric-annotations-allowlist={{ $ksm.metricAnnotationsAllowList | join "," }}
+            {{- end }}
+          {{- end }}
           ports:
             - name: http-metrics
               containerPort: 8080

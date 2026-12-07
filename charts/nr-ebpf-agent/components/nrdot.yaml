@@ -139,6 +139,20 @@ nrdotCollector:
       repository: registry.k8s.io/kube-state-metrics/kube-state-metrics
       tag: "v2.13.0"
       pullPolicy: IfNotPresent
+    # -- Kubernetes labels exposed on `kube_<resource>_labels` (`--metric-labels-allowlist`).
+    # kube-state-metrics v2+ exposes none by default; these become entity tags. Same key and
+    # default as nri-bundle. Each entry is "resource=[label1,...]"; "*" includes all labels.
+    # Applies only to the bundled KSM (mode always/auto); an external KSM needs its own flag.
+    metricLabelsAllowlist:
+      - "pods=[*]"
+      - "namespaces=[*]"
+      - "deployments=[*]"
+    # -- Kubernetes annotations exposed on `kube_<resource>_annotations`
+    # (`--metric-annotations-allowlist`). Same key and default as nri-bundle.
+    metricAnnotationsAllowList:
+      - "pods=[*]"
+      - "namespaces=[*]"
+      - "deployments=[*]"
   # -- OTLP receiver on the per-node collector. The eBPF agent (hostNetwork) can reach it on
   # 127.0.0.1; the profiler and other pods reach it through the per-node Service
   # `<release>-nrdot-pernode` (internalTrafficPolicy: Local, so a pod reaches only the collector
