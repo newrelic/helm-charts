@@ -335,8 +335,9 @@ spec:
           {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled }}
           {{- range .Values.logDataFilters.tcpLogReporting.addresses }}
           {{- if and .tls .tls.enabled }}
-          {{- $entry := dict "protocol" "tcp" "address" .address "cert_file" .tls.certFile "key_file" .tls.keyFile }}
-          {{- if .tls.clientCaFile }}{{- $entry = set $entry "client_ca_file" .tls.clientCaFile }}{{- end }}
+          {{- $tlsDir := printf "/etc/nr-ebpf/tls/%s" .tls.secretName }}
+          {{- $entry := dict "protocol" "tcp" "address" .address "cert_file" (printf "%s/%s" $tlsDir (.tls.certKey | default "tls.crt")) "key_file" (printf "%s/%s" $tlsDir (.tls.keyKey | default "tls.key")) }}
+          {{- if .tls.clientCaKey }}{{- $entry = set $entry "client_ca_file" (printf "%s/%s" $tlsDir .tls.clientCaKey) }}{{- end }}
           {{- $tlsEntries = append $tlsEntries $entry }}
           {{- end }}
           {{- end }}
@@ -344,8 +345,9 @@ spec:
           {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled }}
           {{- range .Values.logDataFilters.httpLogReporting.addresses }}
           {{- if and .tls .tls.enabled }}
-          {{- $entry := dict "protocol" "http" "address" .address "cert_file" .tls.certFile "key_file" .tls.keyFile }}
-          {{- if .tls.clientCaFile }}{{- $entry = set $entry "client_ca_file" .tls.clientCaFile }}{{- end }}
+          {{- $tlsDir := printf "/etc/nr-ebpf/tls/%s" .tls.secretName }}
+          {{- $entry := dict "protocol" "http" "address" .address "cert_file" (printf "%s/%s" $tlsDir (.tls.certKey | default "tls.crt")) "key_file" (printf "%s/%s" $tlsDir (.tls.keyKey | default "tls.key")) }}
+          {{- if .tls.clientCaKey }}{{- $entry = set $entry "client_ca_file" (printf "%s/%s" $tlsDir .tls.clientCaKey) }}{{- end }}
           {{- $tlsEntries = append $tlsEntries $entry }}
           {{- end }}
           {{- end }}
@@ -400,6 +402,11 @@ spec:
             mountPath: /etc/otlp-tls
             readOnly: true
           {{- end }}
+          {{- range $i, $secretName := include "nr-ebpf-agent.logTlsSecretNames" . | fromJsonArray }}
+          - name: log-tls-{{ $i }}
+            mountPath: /etc/nr-ebpf/tls/{{ $secretName }}
+            readOnly: true
+          {{- end }}
       dnsPolicy: ClusterFirstWithHostNet
       hostNetwork: true
       hostPID: true
@@ -431,6 +438,11 @@ spec:
           items:
           - key: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
             path: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
+      {{- end }}
+      {{- range $i, $secretName := include "nr-ebpf-agent.logTlsSecretNames" . | fromJsonArray }}
+      - name: log-tls-{{ $i }}
+        secret:
+          secretName: {{ $secretName }}
       {{- end }}
       {{- with include "newrelic.common.nodeSelector" . }}
       nodeSelector:
