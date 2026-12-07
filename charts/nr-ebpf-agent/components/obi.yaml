@@ -31,13 +31,18 @@ obi:
   # "network": also enables TCP/DNS network-level capture.
   #   Ignored when obi.config.data is set (obi.config.data takes full precedence).
   preset: "application"
-  # -- Full OBI config v2 YAML. Mirrors the OSS chart's `config:` block exactly.
-  # Paste your OSS `config:` section here verbatim — only change the exporter endpoints:
+  # -- Full OBI config YAML (v1 format only). Mirrors the OSS chart's `config:` block.
+  # IMPORTANT: use a v1 config (no `extensions.obi.version` key). OBI v1.0.0 ignores all
+  # obi.env settings — including the chart's sampler, open-port and cluster-name defaults —
+  # when it loads a v2 config. If your OSS config has `extensions.obi.version: "2.0"`, either
+  # remove that key (downgrade to v1) or reference the chart's env vars explicitly in the v2
+  # fields using ${VAR} syntax as described in the OBI v2 migration guide.
+  # Only change the exporter endpoints from the OSS defaults:
   #   gRPC: ${OTEL_EXPORTER_OTLP_ENDPOINT}         (auto-injected, protected)
   #   HTTP: ${OTEL_EXPORTER_OTLP_HTTP_ENDPOINT}     (auto-injected, protected)
   config:
     data: {}
-  # -- OBI env vars. Paste the OSS `env:` block here verbatim.
+  # -- OBI env vars (v1 mode only — ignored when obi.config.data is a v2 config).
   # The following keys are set by the chart and will be ignored with a WARNING if supplied:
   #   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HTTP_ENDPOINT,
   #   OTEL_EXPORTER_OTLP_PROTOCOL, OTEL_EXPORTER_OTLP_HEADERS,

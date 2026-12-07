@@ -332,6 +332,13 @@ that collector with nrdotCollector.otlpReceiver enabled.
 {{- if not (and (include "nr-ebpf-agent.nrdotCollector.enabled" .) $otlp.enabled) -}}
   {{- fail "obi.enabled needs the per-node nrdot collector (infra.enabled or nrdotCollector.enabled) with nrdotCollector.otlpReceiver.enabled: OBI exports its OTLP there." -}}
 {{- end -}}
+{{- $configData := .Values.obi.config.data | default dict -}}
+{{- if and (kindIs "map" $configData) (not (empty $configData)) -}}
+  {{- $extObi := dig "extensions" "obi" dict $configData -}}
+  {{- if hasKey $extObi "version" -}}
+    {{- fail "nr-ebpf-agent: obi.config.data is a v2 config (extensions.obi.version is set). OBI v1.0.0 ignores all obi.env settings (including OTEL_TRACES_SAMPLER_ARG, OTEL_EBPF_OPEN_PORT, OTEL_EBPF_KUBE_CLUSTER_NAME) when loading a v2 config. Use the OBI migration guide to reference these values as ${VAR} in your v2 config fields, or switch to a v1 config (remove extensions.obi.version)." -}}
+  {{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
