@@ -1,0 +1,32 @@
+suite: health check endpoints in the rendered config
+templates:
+  - templates/deployment-configmap.yaml
+  - templates/daemonset-configmap.yaml
+release:
+  name: pcg
+  namespace: newrelic
+set:
+  cluster: test-cluster
+  licenseKey: 1234567890abcdef1234567890abcdef12345678
+tests:
+  - it: serves /health/status but not /health/config on a Deployment
+    template: templates/deployment-configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["deployment-config.yaml"]
+          pattern: 'status:\s+enabled: true\s+path: /health/status'
+      - matchRegex:
+          path: data["deployment-config.yaml"]
+          pattern: 'config:\s+enabled: false\s+path: /health/config'
+
+  - it: serves /health/status but not /health/config on a DaemonSet
+    template: templates/daemonset-configmap.yaml
+    set:
+      daemonset.enabled: true
+    asserts:
+      - matchRegex:
+          path: data["daemonset-config.yaml"]
+          pattern: 'status:\s+enabled: true\s+path: /health/status'
+      - matchRegex:
+          path: data["daemonset-config.yaml"]
+          pattern: 'config:\s+enabled: false\s+path: /health/config'
