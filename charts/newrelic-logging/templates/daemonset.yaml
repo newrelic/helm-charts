@@ -33,6 +33,9 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "newrelic.common.serviceAccount.name" . }}
+      {{- with include "newrelic-logging.automountServiceAccountToken" . }}
+      {{ . }}
+      {{- end }}
       {{- with include "newrelic.common.dnsConfig" . }}
       dnsConfig:
         {{- . | nindent 8 }}
@@ -160,6 +163,9 @@ spec:
             - name: fb-db-pvc
               mountPath: /db
             {{- end }}
+            {{- if include "newrelic-logging.projectedToken.enabled" . }}
+            {{- include "newrelic-logging.projectedToken.volumeMount" (dict "context" . "windows" false) | nindent 12 }}
+            {{- end }}
           {{- if .Values.extraVolumeMounts }}
               {{- toYaml .Values.extraVolumeMounts | nindent 12 }}
           {{- end }}
@@ -207,6 +213,9 @@ spec:
             claimName: {{ template "newrelic-logging.fullname" . }}-pvc
             {{- end }}
         {{- end }}
+      {{- if include "newrelic-logging.projectedToken.enabled" . }}
+        {{- include "newrelic-logging.projectedToken.volume" . | nindent 8 }}
+      {{- end }}
       {{- if .Values.extraVolumes }}
         {{- toYaml .Values.extraVolumes | nindent 8 }}
       {{- end }}

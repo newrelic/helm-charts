@@ -272,6 +272,24 @@ serviceAccount:
   # Specify any annotations to add to the ServiceAccount
   annotations: {}
 
+# -- (bool) Sets `automountServiceAccountToken` on the ServiceAccount and on the pods created by the chart.
+# When `false` the kubelet does not mount a ServiceAccount token, so fluent-bit cannot reach the Kubernetes API
+# (no Kubernetes metadata on logs) unless `projectedServiceAccountToken` is enabled.
+# @default -- Not set, the Kubernetes default (`true`) applies.
+automountServiceAccountToken:
+
+# -- Mounts a projected ServiceAccount token (plus the cluster CA and the namespace) only in the fluent-bit container,
+# which runs the Kubernetes filter, at the path where it expects it.
+# Requires `automountServiceAccountToken: false`.
+# @default -- See `values.yaml`
+projectedServiceAccountToken:
+  # -- (bool) Whether to add the projected token volume.
+  enabled: false
+  # -- Lifetime of the token in seconds. The kubelet renews it before it expires. Must be at least 600.
+  expirationSeconds: 3600
+  # -- Audience of the token. Empty means the API server audience.
+  audience: ""
+
 # Optionally configure ports to expose metrics on /api/v1/metrics/prometheus
 # See - https://docs.fluentbit.io/manual/administration/monitoring
 exposedPorts: []

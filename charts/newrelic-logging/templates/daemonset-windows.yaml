@@ -37,6 +37,9 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "newrelic.common.serviceAccount.name" $ }}
+      {{- with include "newrelic-logging.automountServiceAccountToken" $ }}
+      {{ . }}
+      {{- end }}
       {{- with include "newrelic.common.dnsConfig" $ }}
       dnsConfig:
         {{- . | nindent 8 }}
@@ -152,6 +155,9 @@ spec:
               {{- if and ($.Values.fluentBit.persistence) (ne $.Values.fluentBit.persistence.mode "hostPath") }}
               readOnly: true
               {{- end }}
+            {{- if include "newrelic-logging.projectedToken.enabled" $ }}
+            {{- include "newrelic-logging.projectedToken.volumeMount" (dict "context" $ "windows" true) | nindent 12 }}
+            {{- end }}
           {{- if $.Values.resources }}
           resources:
 {{ toYaml $.Values.resources | indent 12 }}
@@ -181,6 +187,9 @@ spec:
         - name: progdata
           hostPath:
             path: C:\ProgramData
+        {{- if include "newrelic-logging.projectedToken.enabled" $ }}
+        {{- include "newrelic-logging.projectedToken.volume" $ | nindent 8 }}
+        {{- end }}
       {{- if $.Values.priorityClassName }}
       priorityClassName: {{ $.Values.priorityClassName }}
       {{- end }}
