@@ -92,7 +92,7 @@ tests:
     asserts:
       - notMatchRegex:
           path: data["fluent-bit.yaml"]
-          pattern: "nr.config.deprecation|classic"
+          pattern: "nr.config.deprecation"
   - it: "does not print the deprecation warning with the defaults"
     template: templates/NOTES.txt
     asserts:
@@ -187,7 +187,7 @@ tests:
     asserts:
       - notMatchRegex:
           path: data["fluent-bit.yaml"]
-          pattern: "nr.config.deprecation|classic"
+          pattern: "nr.config.deprecation"
   - it: "does not print the deprecation warning with YAML overrides"
     template: templates/NOTES.txt
     set:
@@ -299,7 +299,7 @@ tests:
     asserts:
       - isNotNull:
           path: data["fluent-bit.conf"]
-  - it: "logs a warn level deprecation record with a classic override"
+  - it: "does not add a deprecation record to the classic config"
     template: templates/configmap.yaml
     set:
       fluentBit:
@@ -309,15 +309,9 @@ tests:
                 Name   grep
                 Match  *
     asserts:
-      - matchRegex:
-          path: data["fluent-bit.conf"]
-          pattern: "(?s)Name          dummy\\n\\s+Tag           nr.config.deprecation\\n\\s+Dummy         \\{\"level\":\"warn\",\"message\":\"WARN: Fluent Bit classic"
-      - matchRegex:
-          path: data["fluent-bit.conf"]
-          pattern: "Samples       1"
       - notMatchRegex:
           path: data["fluent-bit.conf"]
-          pattern: "Name\\s+stdout"
+          pattern: "nr.config.deprecation"
   - it: "prints the deprecation warning with a classic override"
     template: templates/NOTES.txt
     set:

@@ -394,20 +394,6 @@ Usage: include "newrelic-logging.fluentBit.block" (dict "cfg" $config "key" "inp
 {{- end -}}
 
 {{/*
-Returns classic Fluent Bit config that logs a one-off deprecation warning when the classic format is in use.
-The record goes to New Relic Logs through the New Relic output (Match *). There is no stdout output: the
-tail input would read that line back from the pod log and send the record a second time.
-*/}}
-{{- define "newrelic-logging.fluentBit.classicDeprecation.config" -}}
-[INPUT]
-    Name          dummy
-    Tag           nr.config.deprecation
-    Dummy         {"level":"warn","message":"WARN: Fluent Bit classic (.conf) configuration is in use in the newrelic-logging chart. Fluent Bit deprecates the classic format at the end of 2026. Move your configuration to YAML in fluentBit.yamlConfig: https://github.com/newrelic/helm-charts/tree/master/charts/newrelic-logging#fluent-bit-configuration-format"}
-    Interval_Sec  1
-    Samples       1
-{{- end -}}
-
-{{/*
 Returns the fluentbit YAML pipeline inputs to collect its own metrics
 */}}
 {{- define "newrelic-logging.fluentBit.monitoring.yaml.inputs" -}}

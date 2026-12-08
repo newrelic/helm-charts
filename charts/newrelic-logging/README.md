@@ -333,9 +333,11 @@ The render also fails for any other value of `fluentBit.configFormat`, for a blo
 
 If you upgrade from an older chart version with `helm upgrade --reuse-values`, Helm reuses your old saved values, which do not have the YAML defaults. The chart then stays on classic and says so in the notes. Run `helm upgrade` without `--reuse-values` to move to YAML.
 
+When the rendered format changes, the ConfigMap no longer has the old file (`fluent-bit.conf` when you move to YAML). Pods that are already running keep working, because Fluent Bit does not reload its config. A pod that restarts before the rollout reaches it can start with the new ConfigMap but an old command and fail. Let the rollout finish, and avoid deleting old pods by hand during it.
+
 If the YAML config causes a problem in your cluster, set `fluentBit.configFormat: conf` and run `helm upgrade` again. You can also run `helm rollback`. If you changed blocks in `fluentBit.yamlConfig`, `configFormat` is ignored: remove those changes to go back to classic. A new chart release does not change clusters that already upgraded, so this is a manual step for you.
 
-If you go back to a chart version older than 1.45.0, remove any changes in `fluentBit.yamlConfig` first. Older versions only understand the classic format.
+If you go back to a chart version older than 2.0.0, remove any changes in `fluentBit.yamlConfig` first. Older versions only understand the classic format.
 
 The chart has no YAML `includes:` key. If you need to include other files, use the classic format with `@INCLUDE`.
 
