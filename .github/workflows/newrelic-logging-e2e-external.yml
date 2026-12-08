@@ -26,9 +26,10 @@ jobs:
     environment: E2E # Required so that approval is required to run this job since it is untrusted (forked).
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          allow-unsafe-pr-checkout: true # This is safe since each PR is reviewed prior to running tests
       - name: Setup Minikube
         uses: manusa/actions-setup-minikube@v2.18.0
         with:
