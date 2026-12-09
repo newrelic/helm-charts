@@ -211,7 +211,10 @@ logDataFilters:
   # Pods in isolated network namespaces cannot reach host loopback addresses via 127.0.0.1.
   #
   # Spawns `nr-ebpf-logsink` to bind configured addresses and discard payloads. Failed addresses (e.g., port in use, bad cert)
-  # log a warning and are skipped while traffic remains captured; if all fail, the process exits permanently.
+  # log an ERROR and are skipped while traffic remains captured; if all fail, the process exits permanently.
+  #
+  # One address carries one protocol: if the same port is in more than one list (e.g. 514 in tcp and
+  # udp), the later list wins (udp over tcp, http over both) and the agent logs a WARNING.
   #
   # TCP and HTTP take an optional per-address tls block (enabled defaults to false). UDP has no tls
   # (no DTLS). With enabled: true, secretName is required: the name of a Secret in the release
@@ -227,7 +230,8 @@ logDataFilters:
     # the idle timer restarts only after each 64 bytes received, so a sender that writes less than
     # that per minute (e.g. a heartbeat) is disconnected and must reconnect.
     enabled: false
-    # -- Max concurrent TCP connections, shared by all TCP addresses. More are closed on accept.
+    # -- Max concurrent TCP connections, shared by all TCP addresses. At the cap, a new connection is accepted
+    # and the stalest one is closed.
     maxConnections: 256
     addresses: []
     # Example:
@@ -245,6 +249,7 @@ logDataFilters:
     # chunked Transfer-Encoding is unsupported. Address binding, TLS, and idle timeouts match TCP behavior.
     enabled: false
     # -- Max concurrent HTTP connections, shared by all HTTP addresses, separate from the TCP cap.
+    # At the cap, a new connection is accepted and the stalest one is closed.
     maxConnections: 256
     addresses: []
     # Example:
