@@ -187,7 +187,7 @@ logDataFilters:
     # -- Enable log reporting for entity monitored by eBPF Agent
     enabled: true
     # -- Regex to match log file path to include for entity log reporting and by default STD streams are included.
-    fileRegex: '.*\.log$'
+    fileRegex: ".*\\.log$"
     # -- The eBPF agent collects and reports STDOUT/STDERR STREAM logs to New Relic for entities that match this regex.
     # The entities are identified by their "NEW_RELIC_APP_NAME" (if provided) or their Kubernetes service name.
     # By default forwards logs for all entities
@@ -203,20 +203,15 @@ logDataFilters:
     # Default is 10000. Setting to 0 will disable.
     maxSamplesPerMinute: 10000
 
-  # -- Receive logs sent over TCP/UDP/HTTP, replacing a separate OTel/Fluent Bit collector.
-  # Each protocol is a list of entries with an "address": "<ip>:<port>" (IPv4, or bracketed IPv6
-  # like "[::1]:514"), or ":<port>" ("514" also works). An "<ip>:<port>" entry matches senders
-  # that connect to exactly that ip:port, so "127.0.0.1:514" and "[::1]:514" are separate entries
-  # and "0.0.0.0" is not a wildcard. A ":<port>" entry listens on every local address (IPv4 and
-  # IPv6) and matches senders that connect to that port on any address of this host, so one value
-  # covers 127.0.0.1 and the node IP. A Service ClusterIP is not a local address and needs its
-  # own "<ip>:<port>" entry. A sender in another network namespace (a pod) that dials 127.0.0.1
-  # is matched but cannot connect, because its loopback is not the host's.
+  # -- Receive logs via TCP/UDP/HTTP, replacing an external collector (e.g., OTel, Fluent Bit).
+  # Accepts lists of "<ip>:<port>" (e.g., "127.0.0.1:514", "[::1]:514") or ":<port>" (e.g., ":514").
+  # - "<ip>:<port>": Binds strictly to the specified address; "0.0.0.0" is not treated as a wildcard.
+  # - ":<port>": Binds to all local IPv4/IPv6 host interfaces (including loopback and node IPs).
+  # Note: Non-local addresses (e.g., Service ClusterIPs) require explicit "<ip>:<port>" entries.
+  # Pods in isolated network namespaces cannot reach host loopback addresses via 127.0.0.1.
   #
-  # The agent starts a child process, nr-ebpf-logsink, that listens on each address and discards
-  # what it receives. An address that cannot start (port already in use, unreadable certificate)
-  # is skipped with a warning, and its traffic is still captured. If no address can start,
-  # nr-ebpf-logsink exits and is not restarted.
+  # Spawns `nr-ebpf-logsink` to bind configured addresses and discard payloads. Failed addresses (e.g., port in use, bad cert)
+  # log a warning and are skipped while traffic remains captured; if all fail, the process exits permanently.
   #
   # TCP and HTTP take an optional per-address tls block (enabled defaults to false). UDP has no tls
   # (no DTLS). With enabled: true, secretName is required: the name of a Secret in the release
@@ -228,7 +223,9 @@ logDataFilters:
   # at runtime that address does not start, so it never falls back to plaintext.
   # Secret updates are not picked up until the agent pods restart.
   tcpLogReporting:
-    # -- Enable the TCP log listeners (e.g. syslog-over-TCP)
+    # -- Enable the TCP log listeners (e.g. syslog-over-TCP). A connection idle for 60 s is closed;
+    # the idle timer restarts only after each 64 bytes received, so a sender that writes less than
+    # that per minute (e.g. a heartbeat) is disconnected and must reconnect.
     enabled: false
     # -- Max concurrent TCP connections, shared by all TCP addresses. More are closed on accept.
     maxConnections: 256
@@ -244,8 +241,8 @@ logDataFilters:
     #     keyKey: tls.key            # optional, default tls.key
     #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
   httpLogReporting:
-    # -- Enable the HTTP log listeners. Only the POST request body is used as the log message;
-    # chunked Transfer-Encoding is not supported. Addresses and tls work as for TCP.
+    # -- Enable the HTTP log listeners. Extracts log payloads from POST request bodies only;
+    # chunked Transfer-Encoding is unsupported. Address binding, TLS, and idle timeouts match TCP behavior.
     enabled: false
     # -- Max concurrent HTTP connections, shared by all HTTP addresses, separate from the TCP cap.
     maxConnections: 256
@@ -260,15 +257,15 @@ logDataFilters:
     #     keyKey: tls.key            # optional, default tls.key
     #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
   udpLogReporting:
-    # -- Enable the UDP log listeners (e.g. syslog-over-UDP). UDP is connectionless, so there is
-    # no maxConnections: each address is one socket and datagrams are discarded as they arrive.
+    # -- Enable the UDP log listeners (e.g. syslog-over-UDP). Binds one connectionless socket per address
+    # with no concurrency limit, discarding datagrams upon receipt.
     enabled: false
     addresses: []
 
-  # -- Capture logs a process sends to the local syslog socket.
+  # -- Capture logs written to the local syslog socket.
   syslogLogReporting:
     enabled: false
-  # -- Capture logs a process writes to the systemd journal.
+  # -- Capture logs written to the systemd journal.
   journaldLogReporting:
     enabled: false
 
