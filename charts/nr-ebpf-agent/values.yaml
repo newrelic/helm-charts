@@ -224,6 +224,9 @@ logDataFilters:
   # Several addresses may share one Secret. Whole Secrets are mounted, so key names are free-form.
   # An address with tls.enabled but no secretName fails at render time. If the files cannot be read
   # at runtime that address does not start, so it never falls back to plaintext.
+  # An optional clientCaKey names the key in the Secret that holds a PEM CA bundle and turns on mutual TLS:
+  # clients must present a certificate signed by it. An unreadable CA fails that address instead of
+  # serving it without client verification.
   # Secret updates are not picked up until the agent pods restart.
   tcpLogReporting:
     # -- Enable the TCP log listeners (e.g. syslog-over-TCP). A connection idle for 60 s is closed;
