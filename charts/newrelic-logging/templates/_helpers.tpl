@@ -288,4 +288,58 @@ If additionalEnvVariables is set, renames to extraEnv. Returns extraEnv.
 {{- end -}}
 {{- end -}}
 
+{{- /* Returns the automountServiceAccountToken line for ServiceAccounts and pods, only if the user set the value. */ -}}
+{{- define "newrelic-logging.automountServiceAccountToken" -}}
+{{- if kindIs "bool" .Values.automountServiceAccountToken -}}
+automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+{{- end -}}
+{{- end -}}
 
+{{- /* Returns "true" if the projected ServiceAccount token is enabled. It replaces the token the kubelet no longer mounts. */ -}}
+{{- define "newrelic-logging.projectedToken.enabled" -}}
+{{- if .Values.projectedServiceAccountToken.enabled -}}
+  {{- if not (and (kindIs "bool" .Values.automountServiceAccountToken) (not .Values.automountServiceAccountToken)) -}}
+    {{- fail "projectedServiceAccountToken.enabled requires automountServiceAccountToken: false, otherwise the default token is already mounted at the same path" -}}
+  {{- end -}}
+  true
+{{- end -}}
+{{- end -}}
+
+{{- define "newrelic-logging.projectedToken.volumeName" -}}
+nr-kube-api-access
+{{- end -}}
+
+{{- /*
+Projected volume with the token, the cluster CA and the namespace: the same three files the kubelet mounts by default.
+The token is short lived and rotated by the kubelet.
+*/ -}}
+{{- define "newrelic-logging.projectedToken.volume" -}}
+- name: {{ include "newrelic-logging.projectedToken.volumeName" . }}
+  projected:
+    defaultMode: 0444
+    sources:
+      - serviceAccountToken:
+          path: token
+          expirationSeconds: {{ .Values.projectedServiceAccountToken.expirationSeconds }}
+          {{- with .Values.projectedServiceAccountToken.audience }}
+          audience: {{ . | quote }}
+          {{- end }}
+      - configMap:
+          name: kube-root-ca.crt
+          items:
+            - key: ca.crt
+              path: ca.crt
+      - downwardAPI:
+          items:
+            - path: namespace
+              fieldRef:
+                apiVersion: v1
+                fieldPath: metadata.namespace
+{{- end -}}
+
+{{- /* Mount for the projected volume. Call with (dict "context" . "windows" true|false). */ -}}
+{{- define "newrelic-logging.projectedToken.volumeMount" -}}
+- name: {{ include "newrelic-logging.projectedToken.volumeName" .context }}
+  mountPath: {{ if .windows }}"C:\\var\\run\\secrets\\kubernetes.io\\serviceaccount"{{ else }}/var/run/secrets/kubernetes.io/serviceaccount{{ end }}
+  readOnly: true
+{{- end -}}
