@@ -20,8 +20,8 @@ profiler:
   # -- Pull secrets for the profiler pod only, e.g. `[{name: regcred}]`.
   imagePullSecrets: []
   # -- Full profiler config in the same structure as the OSS local.example.yaml.
-  # When set, used verbatim as the ConfigMap; reporterInterval, receiverConfig,
-  # and entityNameFilter are ignored.
+  # When set, used verbatim as the ConfigMap; reporterInterval and receiverConfig
+  # are ignored.
   # Only change from OSS: replace exporter endpoint with ${PROFILER_OTLP_ENDPOINT}.
   config: {}
   # -- How often profiles are flushed. Used only when profiler.config is not set.
@@ -29,7 +29,10 @@ profiler:
   # -- Raw receiver config merged into the profiling receiver block.
   # Used only when profiler.config is not set.
   receiverConfig: {}
-  # -- Entity-name allow-list. Used only when profiler.config is not set.
+  # -- Entity-name allow-list, applied in the per-node nrdot collector after nrserviceid, so the
+  # names are the entity names the eBPF agent gives the processes (not only OTEL_SERVICE_NAME).
+  # A profile is dropped when its service.name matches none of the names. Empty = profile
+  # everything. The profiler itself exports unfiltered.
   entityNameFilter: []
   # -- Extra environment variables for the profiler container.
   # PROFILER_OTLP_ENDPOINT is set by the chart: if set here it is ignored with a WARNING.
