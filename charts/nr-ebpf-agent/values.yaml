@@ -203,18 +203,8 @@ logDataFilters:
     # Default is 10000. Setting to 0 will disable.
     maxSamplesPerMinute: 10000
 
-  # -- Receive logs via TCP/UDP/HTTP, replacing an external collector (e.g., OTel, Fluent Bit).
-  # Accepts lists of "<ip>:<port>" (e.g., "127.0.0.1:514", "[::1]:514") or ":<port>" (e.g., ":514").
-  # - "<ip>:<port>": Binds strictly to the specified address; "0.0.0.0" is not treated as a wildcard.
-  # - ":<port>": Binds to all local IPv4/IPv6 host interfaces (including loopback and node IPs).
-  # Note: Non-local addresses (e.g., Service ClusterIPs) require explicit "<ip>:<port>" entries.
-  # Pods in isolated network namespaces cannot reach host loopback addresses via 127.0.0.1.
-  #
-  # Spawns `nr-ebpf-logsink` to bind configured addresses and discard payloads. Failed addresses (e.g., port in use, bad cert)
-  # log an ERROR and are skipped while traffic remains captured; if all fail, the process exits permanently.
-  #
-  # One address carries one protocol: if the same port is in more than one list (e.g. 514 in tcp and
-  # udp), the later list wins (udp over tcp, http over both) and the agent logs a WARNING.
+  # -- Receive logs over TCP/UDP/HTTP without a separate collector (e.g., OTel, Fluent Bit).
+  # Address formats: ":<port>" (all interfaces), "<name>:<port>" (DNS/Kubernetes Service, resolved at start), or "<ip>:<port>" (that IP only).
   #
   # TCP and HTTP take an optional per-address tls block (enabled defaults to false). UDP has no tls
   # (no DTLS). With enabled: true, secretName is required: the name of a Secret in the release
@@ -229,18 +219,17 @@ logDataFilters:
   # serving it without client verification.
   # Secret updates are not picked up until the agent pods restart.
   tcpLogReporting:
-    # -- Enable the TCP log listeners (e.g. syslog-over-TCP). A connection idle for 60 s is closed;
-    # the idle timer restarts only after each 64 bytes received, so a sender that writes less than
-    # that per minute (e.g. a heartbeat) is disconnected and must reconnect.
+    # -- Enable the TCP log listeners. A connection idle for 60 s is closed; the idle timer restarts only
+    # after each 64 bytes received, so a sender that writes less than that per minute (e.g. a heartbeat) is disconnected and must reconnect.
     enabled: false
     # -- Max concurrent TCP connections, shared by all TCP addresses. At the cap, a new connection is accepted
     # and the stalest one is closed.
     maxConnections: 256
     addresses: []
-    # Example:
-    # - address: "127.0.0.1:514"      # plaintext
-    # - address: ":6515"             # every local address
-    # - address: "10.0.0.5:6514"      # TLS on this address only
+    # - address: ":5170"     # binds to all addresses for fluentbit
+    # - address: ":6514"     # binds to all addresses for coralogix
+    # - address: "<IP>/<ServiceName>/<DNS>:<port>"    # If the listener is deployment at the specific IP/ServiceName/Domain
+    # - address: ":<port>"     # with TLS on
     #   tls:
     #     enabled: true
     #     secretName: syslog-tls     # required
@@ -248,16 +237,16 @@ logDataFilters:
     #     keyKey: tls.key            # optional, default tls.key
     #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
   httpLogReporting:
-    # -- Enable the HTTP log listeners. Extracts log payloads from POST request bodies only;
-    # chunked Transfer-Encoding is unsupported. Address binding, TLS, and idle timeouts match TCP behavior.
+    # -- Enable the HTTP log listeners. Extracts the log payload from the body of any HTTP/1.x request that has a
+    # Content-Length; chunked Transfer-Encoding is unsupported. Address binding, TLS, and idle timeouts match TCP behavior.
     enabled: false
     # -- Max concurrent HTTP connections, shared by all HTTP addresses, separate from the TCP cap.
     # At the cap, a new connection is accepted and the stalest one is closed.
     maxConnections: 256
     addresses: []
-    # Example:
-    # - address: "127.0.0.1:8080"     # plaintext
-    # - address: "10.0.0.5:8443"      # TLS on this address only
+    # - address: ":80"     # binds to all addresses for fluentbit
+    # - address: "<IP>/<ServiceName>/<DNS>:<port>"    # If the listener is deployment at the specific IP/ServiceName/Domain
+    # - address: ":<port>"     # with TLS on
     #   tls:
     #     enabled: true
     #     secretName: http-tls       # required
@@ -265,10 +254,11 @@ logDataFilters:
     #     keyKey: tls.key            # optional, default tls.key
     #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
   udpLogReporting:
-    # -- Enable the UDP log listeners (e.g. syslog-over-UDP). Binds one connectionless socket per address
-    # with no concurrency limit, discarding datagrams upon receipt.
+    # -- Enable the UDP log listeners. Binds one connectionless socket per address with no concurrency limit, discarding datagrams upon receipt.
     enabled: false
     addresses: []
+    # - address: ":5170"     # binds to all addresses for fluentbit
+    # - address: ":5140"     # binds to all addresses for corologics
 
   # -- Capture logs written to the local syslog socket.
   syslogLogReporting:
