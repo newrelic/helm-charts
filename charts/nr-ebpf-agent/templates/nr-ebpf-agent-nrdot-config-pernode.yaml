@@ -784,6 +784,15 @@ data:
             from_attribute: host.name
             action: upsert
       {{- end }}
+      {{- if .Values.profiler.entityNameFilter }}
+      # Entity-name allow-list, applied after nrserviceid so it matches the name the eBPF agent gives
+      # the process (the entity name in New Relic), also for apps that set no OTEL_SERVICE_NAME.
+      # A profile is dropped when its service.name matches none of the allowed names (including none).
+      filter/entity:
+        error_mode: ignore
+        profile_conditions:
+          - {{ range $i, $n := .Values.profiler.entityNameFilter }}{{ if $i }} and {{ end }}resource.attributes["service.name"] != {{ $n | quote }}{{ end }}
+      {{- end }}
       {{- end }}
       batch:
         send_batch_size: 800
@@ -895,7 +904,7 @@ data:
         # From the profiler DaemonSet. Default account only, and no batch (profiles support neither).
         profiles/otlp:
           receivers: [otlp]
-          processors: [memory_limiter, {{ $sidProcs }}resource_detection/host_system, resource/host, resource/profiles]
+          processors: [memory_limiter, {{ $sidProcs }}{{ if .Values.profiler.entityNameFilter }}filter/entity, {{ end }}resource_detection/host_system, resource/host, resource/profiles]
           exporters: [otlp/profiles]
         {{- end }}
         {{- end }}
