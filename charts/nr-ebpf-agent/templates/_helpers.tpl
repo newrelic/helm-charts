@@ -332,3 +332,26 @@ Precedence: chart-level (imagePullSecrets) > global (global.images.pullSecrets) 
   {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+Names of the Secrets holding TLS material for log listener addresses (TCP and HTTP) with tls.enabled.
+Returned as a JSON list, de-duplicated and sorted, so the index of a name is a stable volume suffix.
+Fails if an address has tls.enabled without tls.secretName, so a bad config is caught at render time.
+*/}}
+{{- define "nr-ebpf-agent.logTlsSecretNames" -}}
+{{- $names := list -}}
+{{- range $proto := list "tcpLogReporting" "httpLogReporting" -}}
+{{- $cfg := index $.Values.logDataFilters $proto -}}
+{{- if and $cfg $cfg.enabled -}}
+{{- range $cfg.addresses -}}
+{{- if and .tls .tls.enabled -}}
+{{- if not .tls.secretName -}}
+{{- fail (printf "logDataFilters.%s: address %q has tls.enabled=true but no tls.secretName. Provide the name of a Secret holding the certificate and key." $proto .address) -}}
+{{- end -}}
+{{- $names = append $names .tls.secretName -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $names | uniq | sortAlpha | toJson -}}
+{{- end -}}

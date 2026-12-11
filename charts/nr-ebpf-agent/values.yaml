@@ -187,7 +187,7 @@ logDataFilters:
     # -- Enable log reporting for entity monitored by eBPF Agent
     enabled: true
     # -- Regex to match log file path to include for entity log reporting and by default STD streams are included.
-    fileRegex: ".*.log$"
+    fileRegex: ".*\\.log$"
     # -- The eBPF agent collects and reports STDOUT/STDERR STREAM logs to New Relic for entities that match this regex.
     # The entities are identified by their "NEW_RELIC_APP_NAME" (if provided) or their Kubernetes service name.
     # By default forwards logs for all entities
@@ -202,6 +202,70 @@ logDataFilters:
     # events are sampled to maintain an even distribution across the harvest cycle.
     # Default is 10000. Setting to 0 will disable.
     maxSamplesPerMinute: 10000
+
+  # -- Receive logs over TCP/UDP/HTTP without a separate collector (e.g., OTel, Fluent Bit).
+  # Address formats: ":<port>" (all interfaces), "<name>:<port>" (DNS/Kubernetes Service, resolved at start), or "<ip>:<port>" (that IP only).
+  #
+  # TCP and HTTP take an optional per-address tls block (enabled defaults to false). UDP has no tls
+  # (no DTLS). With enabled: true, secretName is required: the name of a Secret in the release
+  # namespace that holds the PEM certificate and private key. A kubernetes.io/tls Secret (e.g. one
+  # created by cert-manager) works as is. The chart mounts each referenced Secret read-only at
+  # /etc/nr-ebpf/tls/<secretName> and passes the file paths to the agent, so you never write paths.
+  # Several addresses may share one Secret. Whole Secrets are mounted, so key names are free-form.
+  # An address with tls.enabled but no secretName fails at render time. If the files cannot be read
+  # at runtime that address does not start, so it never falls back to plaintext.
+  # An optional clientCaKey names the key in the Secret that holds a PEM CA bundle and turns on mutual TLS:
+  # clients must present a certificate signed by it. An unreadable CA fails that address instead of
+  # serving it without client verification.
+  # Secret updates are not picked up until the agent pods restart.
+  tcpLogReporting:
+    # -- Enable the TCP log listeners. A connection idle for 60 s is closed; the idle timer restarts only
+    # after each 64 bytes received, so a sender that writes less than that per minute (e.g. a heartbeat) is disconnected and must reconnect.
+    enabled: false
+    # -- Max concurrent TCP connections, shared by all TCP addresses. At the cap, a new connection is accepted
+    # and the stalest one is closed.
+    maxConnections: 256
+    addresses: []
+    # - address: ":5170"     # binds to all addresses for fluentbit
+    # - address: ":6514"     # binds to all addresses for coralogix
+    # - address: "<IP>/<ServiceName>/<DNS>:<port>"    # If the listener is deployment at the specific IP/ServiceName/Domain
+    # - address: ":<port>"     # with TLS on
+    #   tls:
+    #     enabled: true
+    #     secretName: syslog-tls     # required
+    #     certKey: tls.crt           # optional, default tls.crt
+    #     keyKey: tls.key            # optional, default tls.key
+    #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
+  httpLogReporting:
+    # -- Enable the HTTP log listeners. Extracts the log payload from the body of any HTTP/1.x request that has a
+    # Content-Length; chunked Transfer-Encoding is unsupported. Address binding, TLS, and idle timeouts match TCP behavior.
+    enabled: false
+    # -- Max concurrent HTTP connections, shared by all HTTP addresses, separate from the TCP cap.
+    # At the cap, a new connection is accepted and the stalest one is closed.
+    maxConnections: 256
+    addresses: []
+    # - address: ":80"     # binds to all addresses for fluentbit
+    # - address: "<IP>/<ServiceName>/<DNS>:<port>"    # If the listener is deployment at the specific IP/ServiceName/Domain
+    # - address: ":<port>"     # with TLS on
+    #   tls:
+    #     enabled: true
+    #     secretName: http-tls       # required
+    #     certKey: tls.crt           # optional, default tls.crt
+    #     keyKey: tls.key            # optional, default tls.key
+    #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
+  udpLogReporting:
+    # -- Enable the UDP log listeners. Binds one connectionless socket per address with no concurrency limit, discarding datagrams upon receipt.
+    enabled: false
+    addresses: []
+    # - address: ":5170"     # binds to all addresses for fluentbit
+    # - address: ":5140"     # binds to all addresses for corologics
+
+  # -- Capture logs written to the local syslog socket.
+  syslogLogReporting:
+    enabled: false
+  # -- Capture logs written to the systemd journal.
+  journaldLogReporting:
+    enabled: false
 
 # The protocols to enable for tracing in the socket_tracer. There is an ability to configure span export if it is enabled.
 # Each protocol has the flexibility to selectively enable the type of OTLP data to export.

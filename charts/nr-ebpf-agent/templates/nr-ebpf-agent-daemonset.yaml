@@ -311,6 +311,59 @@ spec:
           - name: KEEP_FILE_LOG_FOR_ENTITY_REGEX
             value: {{ .Values.logDataFilters.applicationLogReporting.keepFileEntityRegex | quote }}
           {{- end }}
+          {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled .Values.logDataFilters.tcpLogReporting.addresses }}
+          - name: LOG_TCP_LISTEN_ADDRESSES
+            value: "{{ range $i, $a := .Values.logDataFilters.tcpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
+          {{- end }}
+          {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled .Values.logDataFilters.tcpLogReporting.maxConnections }}
+          - name: LOG_TCP_MAX_CONNECTIONS
+            value: {{ .Values.logDataFilters.tcpLogReporting.maxConnections | int | quote }}
+          {{- end }}
+          {{- if and .Values.logDataFilters.udpLogReporting .Values.logDataFilters.udpLogReporting.enabled .Values.logDataFilters.udpLogReporting.addresses }}
+          - name: LOG_UDP_LISTEN_ADDRESSES
+            value: "{{ range $i, $a := .Values.logDataFilters.udpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
+          {{- end }}
+          {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled .Values.logDataFilters.httpLogReporting.addresses }}
+          - name: LOG_HTTP_LISTEN_ADDRESSES
+            value: "{{ range $i, $a := .Values.logDataFilters.httpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
+          {{- end }}
+          {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled .Values.logDataFilters.httpLogReporting.maxConnections }}
+          - name: LOG_HTTP_MAX_CONNECTIONS
+            value: {{ .Values.logDataFilters.httpLogReporting.maxConnections | int | quote }}
+          {{- end }}
+          {{- $tlsEntries := list }}
+          {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled }}
+          {{- range .Values.logDataFilters.tcpLogReporting.addresses }}
+          {{- if and .tls .tls.enabled }}
+          {{- $tlsDir := printf "/etc/nr-ebpf/tls/%s" .tls.secretName }}
+          {{- $entry := dict "protocol" "tcp" "address" .address "cert_file" (printf "%s/%s" $tlsDir (.tls.certKey | default "tls.crt")) "key_file" (printf "%s/%s" $tlsDir (.tls.keyKey | default "tls.key")) }}
+          {{- if .tls.clientCaKey }}{{- $entry = set $entry "client_ca_file" (printf "%s/%s" $tlsDir .tls.clientCaKey) }}{{- end }}
+          {{- $tlsEntries = append $tlsEntries $entry }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled }}
+          {{- range .Values.logDataFilters.httpLogReporting.addresses }}
+          {{- if and .tls .tls.enabled }}
+          {{- $tlsDir := printf "/etc/nr-ebpf/tls/%s" .tls.secretName }}
+          {{- $entry := dict "protocol" "http" "address" .address "cert_file" (printf "%s/%s" $tlsDir (.tls.certKey | default "tls.crt")) "key_file" (printf "%s/%s" $tlsDir (.tls.keyKey | default "tls.key")) }}
+          {{- if .tls.clientCaKey }}{{- $entry = set $entry "client_ca_file" (printf "%s/%s" $tlsDir .tls.clientCaKey) }}{{- end }}
+          {{- $tlsEntries = append $tlsEntries $entry }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          {{- if $tlsEntries }}
+          - name: LOG_TLS_CONFIG
+            value: {{ $tlsEntries | toJson | quote }}
+          {{- end }}
+          {{- if .Values.logDataFilters.syslogLogReporting }}
+          - name: LOG_SYSLOG_ENABLED
+            value: "{{ .Values.logDataFilters.syslogLogReporting.enabled | default false }}"
+          {{- end }}
+          {{- if .Values.logDataFilters.journaldLogReporting }}
+          - name: LOG_JOURNALD_ENABLED
+            value: "{{ .Values.logDataFilters.journaldLogReporting.enabled | default false }}"
+          {{- end }}
           {{- end }}
 
           # DEPRECATED: The following environment variables are deprecated and kept for backward compatibility.
@@ -349,6 +402,11 @@ spec:
             mountPath: /etc/otlp-tls
             readOnly: true
           {{- end }}
+          {{- range $i, $secretName := include "nr-ebpf-agent.logTlsSecretNames" . | fromJsonArray }}
+          - name: log-tls-{{ $i }}
+            mountPath: /etc/nr-ebpf/tls/{{ $secretName }}
+            readOnly: true
+          {{- end }}
       dnsPolicy: ClusterFirstWithHostNet
       hostNetwork: true
       hostPID: true
@@ -380,6 +438,11 @@ spec:
           items:
           - key: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
             path: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
+      {{- end }}
+      {{- range $i, $secretName := include "nr-ebpf-agent.logTlsSecretNames" . | fromJsonArray }}
+      - name: log-tls-{{ $i }}
+        secret:
+          secretName: {{ $secretName }}
       {{- end }}
       {{- with include "newrelic.common.nodeSelector" . }}
       nodeSelector:
