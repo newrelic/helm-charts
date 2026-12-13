@@ -16,3 +16,36 @@ Then run:
         newrelic/newrelic-logging
 
 {{- end -}}
+
+{{- $format := include "newrelic-logging.fluentBit.format" . -}}
+{{- $classicKeys := include "newrelic-logging.fluentBit.changedKeys" (dict "root" . "tree" "classic") -}}
+{{- $yamlKeys := include "newrelic-logging.fluentBit.changedKeys" (dict "root" . "tree" "yaml") -}}
+{{- $configFormat := .Values.fluentBit.configFormat | default "yaml" | toString -}}
+{{- if eq $format "classic" }}
+
+##############################################################################
+####     WARNING: Fluent Bit classic (.conf) configuration in use.        ####
+##############################################################################
+
+{{ if $classicKeys -}}
+The chart renders fluent-bit.conf and parsers.conf because you changed these blocks in fluentBit.config
+(the classic configuration): {{ $classicKeys | replace " " ", " }}.
+{{- else if eq $configFormat "conf" -}}
+The chart renders fluent-bit.conf and parsers.conf because fluentBit.configFormat is "conf".
+{{- else -}}
+The chart renders fluent-bit.conf and parsers.conf because the YAML defaults are not in your values. This happens
+with helm upgrade --reuse-values from an older chart. Run helm upgrade without --reuse-values to use YAML.
+{{- end }}
+Fluent Bit deprecates this format at the end of 2026. Move your configuration to YAML in
+fluentBit.yamlConfig to avoid breakage when classic support is removed. See the
+"Fluent Bit configuration format" section of the chart README for the YAML equivalents.
+{{- else if and (eq $configFormat "conf") $yamlKeys }}
+
+NOTE: fluentBit.configFormat is "conf", but you changed fluentBit.yamlConfig ({{ $yamlKeys | replace " " ", " }}),
+so the chart renders YAML and ignores fluentBit.configFormat. To use classic, remove your
+fluentBit.yamlConfig changes.
+{{- else if not $yamlKeys }}
+
+The chart renders the Fluent Bit config as YAML (fluent-bit.yaml and parsers.yaml).
+If logs stop after an upgrade, set fluentBit.configFormat to "conf" to go back to the .conf format.
+{{- end }}
