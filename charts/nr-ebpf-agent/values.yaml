@@ -212,6 +212,8 @@ logDataFilters:
   # created by cert-manager) works as is. The chart mounts each referenced Secret read-only at
   # /etc/nr-ebpf/tls/<secretName> and passes the file paths to the agent, so you never write paths.
   # Several addresses may share one Secret. Whole Secrets are mounted, so key names are free-form.
+  # certKey, keyKey and clientCaKey are not the certificate or key themselves: each is the name of a key
+  # inside the Secret (for example tls.crt), and the chart looks that key up in the mounted Secret.
   # An address with tls.enabled but no secretName fails at render time. If the files cannot be read
   # at runtime that address does not start, so it never falls back to plaintext.
   # An optional clientCaKey names the key in the Secret that holds a PEM CA bundle and turns on mutual TLS:
@@ -233,9 +235,9 @@ logDataFilters:
     #   tls:
     #     enabled: true
     #     secretName: syslog-tls     # required
-    #     certKey: tls.crt           # optional, default tls.crt
-    #     keyKey: tls.key            # optional, default tls.key
-    #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
+    #     certKey: tls.crt           # optional, default tls.crt; name of the Secret key holding the certificate
+    #     keyKey: tls.key            # optional, default tls.key; name of the Secret key holding the private key
+    #     clientCaKey: ca.crt        # optional, no default; name of the Secret key holding the CA that signed client certs
   httpLogReporting:
     # -- Enable the HTTP log listeners. Extracts the log payload from the body of any HTTP/1.x request that has a
     # Content-Length; chunked Transfer-Encoding is unsupported. Address binding, TLS, and idle timeouts match TCP behavior.
@@ -250,9 +252,9 @@ logDataFilters:
     #   tls:
     #     enabled: true
     #     secretName: http-tls       # required
-    #     certKey: tls.crt           # optional, default tls.crt
-    #     keyKey: tls.key            # optional, default tls.key
-    #     clientCaKey: ca.crt        # optional, no default; key of the CA that signed client certs.
+    #     certKey: tls.crt           # optional, default tls.crt; name of the Secret key holding the certificate
+    #     keyKey: tls.key            # optional, default tls.key; name of the Secret key holding the private key
+    #     clientCaKey: ca.crt        # optional, no default; name of the Secret key holding the CA that signed client certs
   udpLogReporting:
     # -- Enable the UDP log listeners. Binds one connectionless socket per address with no concurrency limit, discarding datagrams upon receipt.
     enabled: false
