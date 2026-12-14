@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: nr-k8s-otel-collector
     app.kubernetes.io/version: 1.19.0
-    helm.sh/chart: nr-k8s-otel-collector-0.16.0
+    helm.sh/chart: nr-k8s-otel-collector-0.16.1
 spec:
   selector:
     matchLabels:
@@ -24,7 +24,7 @@ spec:
         app.kubernetes.io/name: nr-k8s-otel-collector
         component: daemonset
       annotations:
-        checksum/config: ff830da3e344446ab2e5b06bc02f7879bfcf7b4f7ae0263bb9d263745afbf3fd
+        checksum/config: 7daee3dcf5dbc857dbec1843a9376cc931d237259488f7674e8bf92318d0e4fa
     spec:
       serviceAccountName: nr-k8s-otel-collector
       initContainers:
@@ -52,12 +52,23 @@ spec:
               fi
 
               export NODE_MEMORY_ALLOCATABLE=$(kubectl get node $NODE_NAME -o jsonpath='{.status.allocatable.memory}' | awk '
-                /Ki$/ {printf "%.0f\n", $1 * 1024; next}
-                /Mi$/ {printf "%.0f\n", $1 * 1024^2; next}
-                /Gi$/ {printf "%.0f\n", $1 * 1024^3; next}
-                /m$/  {printf "%.0f\n", $1 / 1000; next}
-                {print $1}
+                  /Ki$/ {printf "%.0f\n", $1 * 1024; next}
+                  /Mi$/ {printf "%.0f\n", $1 * 1024^2; next}
+                  /Gi$/ {printf "%.0f\n", $1 * 1024^3; next}
+                  /Ti$/ {printf "%.0f\n", $1 * 1024^4; next}
+                  /Pi$/ {printf "%.0f\n", $1 * 1024^5; next}
+                  /Ei$/ {printf "%.0f\n", $1 * 1024^6; next}
+                  /m$/  {printf "%.0f\n", $1 * 1e-3; next}
+                  /k$/  {printf "%.0f\n", $1 * 1e3; next}
+                  /M$/  {printf "%.0f\n", $1 * 1e6; next}
+                  /G$/  {printf "%.0f\n", $1 * 1e9; next}
+                  /T$/  {printf "%.0f\n", $1 * 1e12; next}
+                  /P$/  {printf "%.0f\n", $1 * 1e15; next}
+                  /E$/  {printf "%.0f\n", $1 * 1e18; next}
+                  { printf "%.0f\n", $1}
               ')
+              # Note: printf automatically converts scientific notation for us.
+              # As a result this should cover all possible returned number formats
 
               if [[ -z "NODE_MEMORY_ALLOCATABLE" ]] || [[ "NODE_MEMORY_ALLOCATABLE" == "0" ]]; then
                 echo "Could not retrieve Memory allocatable for node $NODE_NAME"
