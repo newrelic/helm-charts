@@ -3,8 +3,9 @@
 {{- $nsKeys := keys .Values.namespaceLicenseKeys | sortAlpha }}
 {{- $otlp := .Values.nrdotCollector.otlpReceiver }}
 {{- $sid := .Values.nrdotCollector.serviceId | default dict }}
-{{- if and .Values.profiler.enabled (not $otlp.enabled) }}
-{{- fail "profiler.enabled needs nrdotCollector.otlpReceiver.enabled: nrserviceid rewrites the OTLP pipelines." }}
+{{- $sidEnabled := ternary $sid.enabled .Values.profiler.enabled (ne ($sid.enabled | toString) "") }}
+{{- if and $sidEnabled (not $otlp.enabled) }}
+{{- fail "nrdotCollector.serviceId needs nrdotCollector.otlpReceiver.enabled: nrserviceid rewrites the OTLP pipelines." }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -757,7 +758,7 @@ data:
               - truncate_all(resource.attributes, 4095)
       # Default batching for OTLP; `batch` below is sized for the scrape interval.
       batch/otlp: {}
-      {{- if .Values.profiler.enabled }}
+      {{- if $sidEnabled }}
       # Supplies container.id (and k8s.* where the sender didn't set them; set values are kept)
       # for nrserviceid's container rules. No `connection` association: the profiler connects
       # from its own pod IP, so it would match that pod as the sender and stamp its
@@ -792,7 +793,7 @@ data:
     extensions:
       health_check:
         endpoint: 0.0.0.0:13133
-      {{- if .Values.profiler.enabled }}
+      {{- if $sidEnabled }}
       # Polls the eBPF agent's entity endpoint on this node (both pods are hostNetwork).
       nrserviceid:
         endpoint: {{ $sid.endpoint }}
@@ -844,7 +845,7 @@ data:
         compression: gzip
     {{- end }}
     service:
-      extensions: [health_check{{ if .Values.profiler.enabled }}, nrserviceid{{ end }}]
+      extensions: [health_check{{ if $sidEnabled }}, nrserviceid{{ end }}]
       pipelines:
         # Node-scoped (no namespace): always the default account.
         metrics/host:
@@ -878,7 +879,7 @@ data:
         #   exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         {{- if $otlp.enabled }}
         # OTLP from the eBPF agent, routed by k8s.namespace.name like the data above.
-        {{- $sidProcs := ternary "k8s_attributes/otlp, nrserviceid, " "" (not (not .Values.profiler.enabled)) }}
+        {{- $sidProcs := ternary "k8s_attributes/otlp, nrserviceid, " "" (not (not $sidEnabled)) }}
         traces/otlp:
           receivers: [otlp]
           processors: [memory_limiter, {{ $sidProcs }}transform/otlp, batch/otlp]

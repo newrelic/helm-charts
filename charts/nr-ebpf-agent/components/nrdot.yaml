@@ -153,9 +153,11 @@ nrdotCollector:
     # -- OTLP/HTTP port (receiver and Service).
     httpPort: 4318
   # -- nrserviceid extension + processor configuration. Rewrites `service.name` on OTLP data
-  # to the eBPF agent's name for the sending process. Enabled automatically when
-  # profiler.enabled is true; not user-configurable.
+  # to the eBPF agent's name for the sending process. Leave `enabled: ""` (default) to derive
+  # from profiler.enabled; set to true/false to control independently of the profiler.
   serviceId:
+    # -- Enable/disable the nrserviceid naming pipeline. Leave "" to derive from profiler.enabled.
+    enabled: ""
     # -- The agent's entity endpoint; the extension requests `<endpoint>/v1/entities`.
     endpoint: http://127.0.0.1:9445
     pollInterval: 10s

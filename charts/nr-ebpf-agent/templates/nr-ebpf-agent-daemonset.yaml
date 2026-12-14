@@ -213,7 +213,7 @@ spec:
           - name: GENAI_CAPTURE_MESSAGE_CONTENT
             value: "{{ if hasKey .Values "genAICaptureMessageContent" }}{{ .Values.genAICaptureMessageContent }}{{ else }}false{{ end }}"
           - name: ENTITY_ENDPOINT_ENABLED
-            value: "{{ if .Values.profiler.enabled }}true{{ else }}false{{ end }}"
+            value: "{{ if ne (.Values.entityEndpointEnabled | toString) "" }}{{ .Values.entityEndpointEnabled }}{{ else }}{{ if .Values.profiler.enabled }}true{{ else }}false{{ end }}{{ end }}"
           - name: HIGH_SECURITY_MODE
             value: "{{ .Values.highSecurityMode | default false }}"
           - name: ENABLE_AGENT_METADATA_REPORTING
