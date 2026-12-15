@@ -4,6 +4,10 @@
 {{- $otlp := .Values.nrdotCollector.otlpReceiver }}
 {{- $sid := .Values.nrdotCollector.serviceId | default dict }}
 {{- $sidEnabled := ternary $sid.enabled .Values.profiler.enabled (ne ($sid.enabled | toString) "") }}
+{{- $entityEndpointEnabled := ternary .Values.entityEndpointEnabled .Values.profiler.enabled (ne (.Values.entityEndpointEnabled | toString) "") }}
+{{- if and $sidEnabled (not $entityEndpointEnabled) }}
+{{- fail "nrdotCollector.serviceId requires entityEndpointEnabled: true — nrserviceid cannot query the entity endpoint without it." }}
+{{- end }}
 {{- if and $sidEnabled (not $otlp.enabled) }}
 {{- fail "nrdotCollector.serviceId needs nrdotCollector.otlpReceiver.enabled: nrserviceid rewrites the OTLP pipelines." }}
 {{- end }}

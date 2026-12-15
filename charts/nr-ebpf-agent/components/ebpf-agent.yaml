@@ -72,6 +72,11 @@ reportNetworkMetrics: "auto"
 reportLogs: "auto"
 # -- Enable AI monitoring. When enabled, the agent collects and reports AI monitoring data. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
 reportAiMetrics: "false"
+# -- Distributed-trace context propagation mode. Accepted values: disabled | headers | tcp | headers,tcp | all.
+# headers: HTTP/1 W3C traceparent injection (needs CAP_NET_ADMIN; Go/Java writers also need CAP_SYS_ADMIN + kernel lockdown=none).
+# tcp: TCP option carrier (reserved; not yet implemented — logs a warning and is otherwise a no-op).
+# all: enables both headers and tcp. Features the host cannot support are silently downgraded with a log line.
+dtPropagation: "all"
 # -- Expose the entity endpoint on 127.0.0.1:9445 (/v1/entities). Required for
 # nrdotCollector.serviceId to discover and rewrite service.name on OTLP data.
 # Leave "" (default) to derive from profiler.enabled; set "true"/"false" to override.

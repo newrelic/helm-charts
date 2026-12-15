@@ -216,6 +216,8 @@ spec:
             value: "{{ if ne (.Values.entityEndpointEnabled | toString) "" }}{{ .Values.entityEndpointEnabled }}{{ else }}{{ if .Values.profiler.enabled }}true{{ else }}false{{ end }}{{ end }}"
           - name: HIGH_SECURITY_MODE
             value: "{{ .Values.highSecurityMode | default false }}"
+          - name: DT_PROPAGATION
+            value: "{{ .Values.dtPropagation | default "all" }}"
           - name: ENABLE_AGENT_METADATA_REPORTING
             value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
           {{- if .Values.httpPathNormalizationPatterns }}
