@@ -85,3 +85,13 @@ tests:
           path: data["daemonset-config.yaml"]
           pattern: " +- filter/exclude_metrics_low_data_mode"
         template: templates/daemonset-configmap.yaml
+
+  - it: lowDataMode keeps kube_node_labels
+    set:
+      cluster: test
+      lowDataMode: true
+    asserts:
+      - matchRegex:
+          path: data["deployment-config.yaml"]
+          pattern: "- include: kube_node_\\(labels\\|status_\\(allocatable\\|capacity\\|condition\\)\\)"
+        template: templates/deployment-configmap.yaml
