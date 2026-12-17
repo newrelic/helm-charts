@@ -806,6 +806,11 @@ data:
         extension: nrserviceid
       {{- end }}
       {{- if .Values.profiler.enabled }}
+      # The OTel eBPF Profiler sends on-CPU samples without a value. This sets that value to the number of
+      # times the stack was sampled, which the New Relic flamegraph sums. Samples that already have a
+      # value are left unchanged.
+      profilevalue:
+
       # The UI doesn't show profiles without `host`. Set to the node's hostname: the host.name that
       # resource_detection/host_system (before this in the pipeline) sets the same way as for host metrics.
       resource/profiles:
@@ -938,9 +943,10 @@ data:
           exporters: [{{ if $nsKeys }}routing/logs{{ else }}otlp_http/acct-default{{ end }}]
         {{- if .Values.profiler.enabled }}
         # From the profiler DaemonSet. Default account only, and no batch (profiles support neither).
+        # profilevalue runs after the filter, so it only handles the profiles that are kept.
         profiles/otlp:
           receivers: [otlp]
-          processors: [memory_limiter, {{ $sidProcs }}{{ if .Values.profiler.entityNameFilter }}filter/entity, {{ end }}resource_detection/host_system, resource/host, resource/profiles]
+          processors: [memory_limiter, {{ $sidProcs }}{{ if .Values.profiler.entityNameFilter }}filter/entity, {{ end }}profilevalue, resource_detection/host_system, resource/host, resource/profiles]
           exporters: [otlp/profiles]
         {{- end }}
         {{- end }}
