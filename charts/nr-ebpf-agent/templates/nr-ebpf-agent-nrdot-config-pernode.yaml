@@ -772,8 +772,10 @@ data:
         pod_association:
           - sources: [{ from: resource_attribute, name: container.id }]
       # Rewrites service.name to the agent's name for the sending process; a miss leaves data as is.
+      # drop_unidentified_profiles: drops the OTel eBPF Profiler's profiles of processes the eBPF agent has not identified.
       nrserviceid:
         extension: nrserviceid
+        drop_unidentified_profiles: true
       {{- end }}
       {{- if .Values.profiler.enabled }}
       # The OTel eBPF Profiler sends on-CPU samples without a value. This sets that value to the number of

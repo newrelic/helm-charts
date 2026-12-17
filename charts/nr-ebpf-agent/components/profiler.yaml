@@ -29,10 +29,10 @@ profiler:
   # -- Raw receiver config merged into the profiling receiver block.
   # Used only when profiler.config is not set.
   receiverConfig: {}
-  # -- Entity-name allow-list, applied in the per-node nrdot collector after nrserviceid, so the
-  # names are the entity names the eBPF agent gives the processes (not only OTEL_SERVICE_NAME).
-  # A profile is dropped when its service.name matches none of the names. Empty = profile
-  # everything. The profiler itself exports unfiltered.
+  # -- Entity names whose profiles are sent to New Relic, e.g. `["checkout", "payments"]`.
+  # Use each app's entity name exactly as it appears in New Relic.
+  # Empty = send the profiles of every app the eBPF agent identified. Profiles of
+  # processes the eBPF agent has not identified are never sent.
   entityNameFilter: []
   # -- Extra environment variables for the profiler container.
   # PROFILER_OTLP_ENDPOINT is set by the chart: if set here it is ignored with a WARNING.
