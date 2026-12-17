@@ -20,8 +20,8 @@ profiler:
   # -- Pull secrets for the profiler pod only, e.g. `[{name: regcred}]`.
   imagePullSecrets: []
   # -- Full profiler config in the same structure as the OSS local.example.yaml.
-  # When set, used verbatim as the ConfigMap; reporterInterval, receiverConfig,
-  # and entityNameFilter are ignored.
+  # When set, used verbatim as the ConfigMap; reporterInterval and receiverConfig
+  # are ignored.
   # Only change from OSS: replace exporter endpoint with ${PROFILER_OTLP_ENDPOINT}.
   config: {}
   # -- How often profiles are flushed. Used only when profiler.config is not set.
@@ -29,7 +29,10 @@ profiler:
   # -- Raw receiver config merged into the profiling receiver block.
   # Used only when profiler.config is not set.
   receiverConfig: {}
-  # -- Entity-name allow-list. Used only when profiler.config is not set.
+  # -- Entity names whose profiles are sent to New Relic, e.g. `["checkout", "payments"]`.
+  # Use each app's entity name exactly as it appears in New Relic.
+  # Empty = send the profiles of every app the eBPF agent identified. Profiles of
+  # processes the eBPF agent has not identified are never sent.
   entityNameFilter: []
   # -- Extra environment variables for the profiler container.
   # PROFILER_OTLP_ENDPOINT is set by the chart: if set here it is ignored with a WARNING.
