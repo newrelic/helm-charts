@@ -348,12 +348,6 @@ data:
                 aggregated_values: [ system, interrupt, softirq ]
                 new_value: system
                 aggregation_type: sum
-          - include: system.paging.operations
-            action: update
-            operations:
-              - action: aggregate_labels
-                label_set: [ direction ]
-                aggregation_type: sum
       filter/host:
         error_mode: ignore
         metrics:
@@ -369,7 +363,9 @@ data:
             - 'metric.name == "system.memory.usage" and (attributes["state"] == "slab_unreclaimable" or attributes["state"] == "inactive")'
             - 'IsMatch(metric.name, "^system.filesystem.(usage|inodes.usage)$") == true and attributes["state"] == "reserved"'
             - 'metric.name == "system.paging.usage" and attributes["state"] == "cached"'
-      # process.paging.faults: rename the fault-type attribute `type` to the semconv name
+            # minor = pgpgin/pgpgout: all block-device I/O (swap included), not paging; system.disk.io covers it.
+            - 'metric.name == "system.paging.operations" and attributes["type"] == "minor"'
+      # process.paging.faults and system.paging.operations: rename the fault-type attribute `type` to the semconv name
       # system.paging.fault.type (major/minor), the name the eBPF agent sent. The scraper's own
       # semconv form (process.paging.faults@v1) needs the alpha feature gate
       # scraper.process.EmitV1SystemConventions, which also switches process.cpu.utilization to
@@ -379,8 +375,17 @@ data:
         metric_statements:
           - context: datapoint
             statements:
-              - set(datapoint.attributes["system.paging.fault.type"], datapoint.attributes["type"]) where metric.name == "process.paging.faults"
-              - delete_key(datapoint.attributes, "type") where metric.name == "process.paging.faults"
+              - set(datapoint.attributes["system.paging.fault.type"], datapoint.attributes["type"]) where metric.name == "process.paging.faults" or metric.name == "system.paging.operations"
+              - delete_key(datapoint.attributes, "type") where metric.name == "process.paging.faults" or metric.name == "system.paging.operations"
+      # Temporary: gopsutil mem.SwapMemory multiplies every /proc/vmstat paging counter by a hardcoded 4096; undo it so values are page counts.
+      # Watch gopsutil for a fix and remove this once it lands (re-check on every gopsutil bump).
+      transform/host_paging_scale:
+        error_mode: ignore
+        metric_statements:
+          - context: datapoint
+            statements:
+              # major = pswpin/pswpout, which the kernel already counts in pages: exact on any page size.
+              - set(datapoint.value_int, datapoint.value_int / 4096) where metric.name == "system.paging.operations" and datapoint.attributes["system.paging.fault.type"] == "major"
       # A process with no page faults in the interval sends nothing, as the eBPF agent did.
       # Must run after cumulative_to_delta.
       filter/host_drop_zero_page_faults:
@@ -431,14 +436,6 @@ data:
               - delete_key(resource.attributes, "container.id")
               - set(resource.attributes["container.name"], resource.attributes["k8s.container.name"]) where resource.attributes["k8s.container.name"] != nil
               - delete_key(resource.attributes, "k8s.container.name")
-      attributes/host_paging:
-        include:
-          match_type: strict
-          metric_names:
-            - system.paging.operations
-        actions:
-          - key: type
-            action: delete
       # host.name from the OS (hostNetwork: the node's hostname, same as the eBPF agent);
       # host.id comes from resource/host_id instead of this container's machine-id.
       resource_detection/host_system:
@@ -854,7 +851,7 @@ data:
         # Node-scoped (no namespace): always the default account.
         metrics/host:
           receivers: [host_metrics]
-          processors: [memory_limiter, metrics_transform/host, filter/host, attributes/host_paging, transform/host_paging_fault_type, transform/host_process_k8s, k8s_attributes/host_process, transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, cumulative_to_delta, filter/host_drop_zero_page_faults, batch]
+          processors: [memory_limiter, metrics_transform/host, filter/host, transform/host_paging_fault_type, transform/host_paging_scale, transform/host_process_k8s, k8s_attributes/host_process, transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, cumulative_to_delta, filter/host_drop_zero_page_faults, batch]
           exporters: [otlp_http/acct-default]
         metrics/in:
           receivers: [kubelet_stats]
