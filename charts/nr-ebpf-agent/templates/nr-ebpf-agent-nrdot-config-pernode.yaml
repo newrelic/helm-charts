@@ -485,6 +485,28 @@ data:
           - key: newrelic.chart.version
             value: {{ .Chart.Version | quote }}
             action: upsert
+      # The VM recipe's OTEL_RESOURCE_ATTRIBUTES host tags (infra agent hostinfo sources), so node HOST
+      # entities get the same tags; the nrdot-get-allocatable init container fills in each node's values.
+      resource/host_info:
+        attributes:
+          - key: kernelVersion
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: linuxDistribution
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: coreCount
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: processorCount
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: systemMemoryBytes
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: fullHostname
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
       memory_limiter:
         check_interval: 1s
         limit_percentage: 80
@@ -851,7 +873,7 @@ data:
         # Node-scoped (no namespace): always the default account.
         metrics/host:
           receivers: [host_metrics]
-          processors: [memory_limiter, metrics_transform/host, filter/host, transform/host_paging_fault_type, transform/host_paging_scale, transform/host_process_k8s, k8s_attributes/host_process, transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, cumulative_to_delta, filter/host_drop_zero_page_faults, batch]
+          processors: [memory_limiter, metrics_transform/host, filter/host, transform/host_paging_fault_type, transform/host_paging_scale, transform/host_process_k8s, k8s_attributes/host_process, transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, resource/host_info, cumulative_to_delta, filter/host_drop_zero_page_faults, batch]
           exporters: [otlp_http/acct-default]
         metrics/in:
           receivers: [kubelet_stats]
