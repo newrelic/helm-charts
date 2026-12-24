@@ -119,7 +119,11 @@ spec:
           {{- /* ebpfAgent.env may replace OTLP_ENDPOINT and TLS_ENABLED; it's rendered at the end. */}}
           {{- if not (hasKey $agentEnv "OTLP_ENDPOINT") }}
           - name: OTLP_ENDPOINT
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: "127.0.0.1:{{ .Values.nrdotCollector.otlpReceiver.grpcPort }}"
+            {{- else }}
             value: {{ include "newrelic.common.otlp_endpoint" . | trimPrefix "https://" }}:443
+            {{- end }}
           {{- end }}
           {{- /* Explicit metadataEndpoint wins; otherwise derive from region (covers US/EU/JP/GOV).
                Skipped when customOtlpEndpoint is set and no explicit metadataEndpoint is provided
@@ -137,17 +141,25 @@ spec:
           - name: METADATA_TLS_CERT_PATH
             value: "{{ .Values.metadataTlsCertPath }}"
           {{- end }}
-          {{- if .Values.namespaceLicenseKeys }}
-          # Multi-account routing map for the agent's own data.
+          {{- if or .Values.namespaceLicenseKeys .Values.customSecretNamespaceLicenseKeys }}
           - name: NAMESPACE_LICENSE_KEY_MAP
             valueFrom:
               secretKeyRef:
+                {{- if .Values.namespaceLicenseKeys }}
                 name: nr-ebpf-agent-secrets
                 key: NAMESPACE_LICENSE_KEY_MAP
+                {{- else }}
+                name: {{ .Values.customSecretNamespaceLicenseKeys }}
+                key: NAMESPACE_LICENSE_KEY_MAP
+                {{- end }}
           {{- end }}
           {{- if not (hasKey $agentEnv "TLS_ENABLED") }}
           - name: TLS_ENABLED
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: "false"
+            {{- else }}
             value: '{{ if or (kindIs "invalid" .Values.customOtlpEndpointTlsEnabled) (eq (toString .Values.customOtlpEndpointTlsEnabled) "") }}true{{ else }}{{ .Values.customOtlpEndpointTlsEnabled }}{{ end }}'
+            {{- end }}
           {{- end }}
         {{- if and .Values.customOtlpEndpointTlsCertSecret .Values.customOtlpEndpointTlsCertSecretKey }}
           - name: TLS_CERT_PATH
@@ -182,6 +194,8 @@ spec:
             value: "{{ .Values.reportApmData }}"
           - name: REPORT_NETWORK_METRICS
             value: "{{ .Values.reportNetworkMetrics }}"
+          - name: REPORT_HOST_WIDE_NETWORK_METRICS
+            value: "{{ .Values.reportHostWideNetworkMetrics }}"
           - name: REPORT_LOGS
           {{- if hasKey .Values "reportLogs" }}
             value: "{{ .Values.reportLogs }}"
@@ -190,16 +204,46 @@ spec:
           {{- else }}
             value: "false"
           {{- end }}
-          - name: REPORT_AI_METRICS
-            value: "{{ if hasKey .Values "reportAiMetrics" }}{{ .Values.reportAiMetrics }}{{ else }}false{{ end }}"
+          - name: AI_MONITORING_ENABLED
+            value: "{{ if .Values.ai_monitoring }}{{ .Values.ai_monitoring.enabled | default false }}{{ else }}false{{ end }}"
+          - name: AI_MONITORING_SAMPLING_LATENCY
+            value: "{{ if .Values.ai_monitoring }}{{ .Values.ai_monitoring.samplingLatency | default "p50" }}{{ else }}p50{{ end }}"
+          {{- if and .Values.ai_monitoring .Values.ai_monitoring.samplingErrorRate }}
+          - name: AI_MONITORING_SAMPLING_ERROR_RATE
+            value: "{{ .Values.ai_monitoring.samplingErrorRate }}"
+          {{- end }}
           - name: REPORT_INFRA
             value: "{{ include "nr-ebpf-agent.reportInfra" . }}"
           - name: LOW_DATA_MODE
             value: "{{ if include "nr-ebpf-agent.lowDataMode" . }}true{{ else }}false{{ end }}"
           - name: PROCESS_STATS_LDM_INTERVAL_SECONDS
             value: "{{ .Values.processStats.lowDataModeIntervalSeconds | default 60 }}"
-          - name: GENAI_CAPTURE_MESSAGE_CONTENT
-            value: "{{ if hasKey .Values "genAICaptureMessageContent" }}{{ .Values.genAICaptureMessageContent }}{{ else }}false{{ end }}"
+          - name: AI_MONITORING_GENAI_CAPTURE_MESSAGE_CONTENT
+            value: "{{ if .Values.ai_monitoring }}{{ .Values.ai_monitoring.genAICaptureMessageContent | default false }}{{ else }}false{{ end }}"
+          - name: ENTITY_ENDPOINT_ENABLED
+            value: "{{ if ne (.Values.entityEndpointEnabled | toString) "" }}{{ .Values.entityEndpointEnabled }}{{ else }}{{ if .Values.profiler.enabled }}true{{ else }}false{{ end }}{{ end }}"
+          - name: HIGH_SECURITY_MODE
+            value: "{{ .Values.highSecurityMode | default false }}"
+          - name: DT_PROPAGATION
+            value: "{{ .Values.dtPropagation | default "all" }}"
+          - name: ENABLE_AGENT_METADATA_REPORTING
+            value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
+          {{- if .Values.httpPathNormalizationPatterns }}
+          - name: HTTP_PATH_NORMALIZATION_PATTERNS
+            value: "{{ .Values.httpPathNormalizationPatterns | join "|" }}"
+          {{- end }}
+          - name: HTTP_BODY_LIMIT_BYTES
+            value: "{{ .Values.httpBodyLimitBytes }}"
+          - name: INCLUDE_PORT_IN_SERVER_ENTITY_IDENTIFICATION
+            value: "{{ .Values.includePortInServerEntityIdentification | default true }}"
+          {{- if hasKey .Values.protocols.websocket "includeServerLocalPort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_SERVER_LOCAL_PORT
+            value: "{{ .Values.protocols.websocket.includeServerLocalPort }}"
+          {{- end }}
+          {{- if hasKey .Values.protocols.websocket "includeClientRemotePort" }}
+          - name: PROTOCOLS_WEBSOCKET_INCLUDE_CLIENT_REMOTE_PORT
+            value: "{{ .Values.protocols.websocket.includeClientRemotePort }}"
+          {{- end }}
 
           {{- if or .Values.otlpProxy.host .Values.otlpProxy.url }}
           {{- if .Values.otlpProxy.host }}

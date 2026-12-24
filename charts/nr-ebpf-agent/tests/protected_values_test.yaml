@@ -2,7 +2,6 @@ suite: chart-managed keys in component env maps are ignored, with a WARNING in N
 templates:
   - templates/NOTES.txt
   - templates/nr-ebpf-agent-daemonset.yaml
-  - templates/nr-ebpf-agent-obi-daemonset.yaml
   - templates/nr-ebpf-agent-nrdot-pernode-daemonset.yaml
   - templates/nr-ebpf-agent-nrdot-deployment.yaml
   - templates/nr-ebpf-agent-profiler-daemonset.yaml
@@ -21,39 +20,11 @@ tests:
       cluster: test-cluster
       licenseKey: test-license-key
       infra: {enabled: true}
-      obi: {enabled: true}
       profiler: {enabled: true}
     asserts:
       - template: templates/NOTES.txt
         equalRaw:
           value: ""
-
-  # --- obi.env ---------------------------------------------------------------
-  - it: keeps the chart's OBI endpoint and warns when obi.env sets it
-    set:
-      <<: *all
-      obi:
-        enabled: true
-        env: {OTEL_EXPORTER_OTLP_ENDPOINT: "http://elsewhere:4317", MY_SETTING: "x"}
-    asserts:
-      - template: templates/nr-ebpf-agent-obi-daemonset.yaml
-        contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: OTEL_EXPORTER_OTLP_ENDPOINT
-            value: http://my-release-nr-ebpf-agent-nrdot-pernode.my-namespace.svc.cluster.local:4317
-          count: 1
-      - template: templates/nr-ebpf-agent-obi-daemonset.yaml
-        notContains:
-          path: spec.template.spec.containers[0].env
-          content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://elsewhere:4317"}
-      - template: templates/nr-ebpf-agent-obi-daemonset.yaml
-        contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: MY_SETTING, value: "x"}
-      - template: templates/NOTES.txt
-        equalRaw:
-          value: "WARNING: 'obi.env.OTEL_EXPORTER_OTLP_ENDPOINT' is managed by the chart and was ignored; your value was not applied. Configure it through the chart's settings instead."
 
   # --- nrdotCollector.env ----------------------------------------------------
   - it: adds nrdotCollector.env to both nrdot collectors
@@ -183,13 +154,8 @@ tests:
     set:
       <<: *all
       nrdotCollector: {env: {CLUSTER_NAME: x}}
-      obi:
-        enabled: true
-        env: {OTEL_EXPORTER_OTLP_HEADERS: h, NEW_RELIC_LICENSE_KEY: k, MY_SETTING: ok}
     asserts:
       - template: templates/NOTES.txt
         equalRaw:
           value: |-
             WARNING: 'nrdotCollector.env.CLUSTER_NAME' is managed by the chart and was ignored; your value was not applied. Configure it through the chart's settings instead.
-            WARNING: 'obi.env.NEW_RELIC_LICENSE_KEY' is managed by the chart and was ignored; your value was not applied. Configure it through the chart's settings instead.
-            WARNING: 'obi.env.OTEL_EXPORTER_OTLP_HEADERS' is managed by the chart and was ignored; your value was not applied. Configure it through the chart's settings instead.

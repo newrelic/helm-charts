@@ -68,17 +68,55 @@ logFilePath: ""
 reportApmData: "auto"
 # -- Enable network metrics reporting. When enabled, the agent collects and reports network metrics including TCP statistics. Controls network metrics reporting. Accepted values: 'true' (always send), 'false' (never send) and 'auto'
 reportNetworkMetrics: "auto"
+# -- Enable host-wide network metrics reporting. When enabled, the agent collects and reports network metrics at the host level. Accepted values: 'true' (enable), 'false' (disable)
+reportHostWideNetworkMetrics: "false"
 # -- Enable log reporting. When enabled, the agent collects and reports logs. Controls log reporting. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
-reportLogs: "false"
-# -- Enable AI monitoring. When enabled, the agent collects and reports AI monitoring data. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
-reportAiMetrics: "false"
+reportLogs: "auto"
+# -- Distributed-trace context propagation mode. Accepted values: disabled | headers | tcp | headers,tcp | all.
+# headers: HTTP/1 W3C traceparent injection (needs CAP_NET_ADMIN; Go/Java writers also need CAP_SYS_ADMIN + kernel lockdown=none).
+# tcp: TCP option carrier (reserved; not yet implemented — logs a warning and is otherwise a no-op).
+# all: enables both headers and tcp. Features the host cannot support are silently downgraded with a log line.
+dtPropagation: "all"
+# -- Expose the entity endpoint on 127.0.0.1:9445 (/v1/entities). Required for
+# nrdotCollector.serviceId to discover and rewrite service.name on OTLP data.
+# Leave "" (default) to derive from profiler.enabled; set "true"/"false" to override.
+entityEndpointEnabled: ""
 # -- Enable eBPF-agent host/infrastructure metrics reporting (system.*/host.* → HOST entity).
 # Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when
 # an INFRA agent is not attached). Leave "" (default) to derive from the `infra.enabled`
 # alias: "auto" when infra.enabled is true, "false" otherwise.
 reportInfra: ""
-# -- Enable GenAI capture message content. When enabled, the agent captures message content for GenAI interactions. Use with caution.
-genAICaptureMessageContent: false
+# -- AI monitoring configuration. Controls AI-related data collection and sampling.
+ai_monitoring:
+  # -- Enable AI monitoring. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
+  enabled: "false"
+  # -- Sampling latency threshold for AI spans. Options: any percentile from p0 to p99 (e.g., p0, p1, p5, p10, p50, p90, p99).
+  samplingLatency: "p50"
+  # -- Error rate threshold (1–100) for an AI route to export its spans regardless of latency.
+  # Leave empty to disable error-rate-based sampling.
+  samplingErrorRate: ""
+  # -- Enable GenAI capture message content. When enabled, the agent captures message content for GenAI interactions. Use with caution.
+  genAICaptureMessageContent: false
+# -- Enable high security mode. When enabled, forces the strictest data-capture settings across
+# monitored features (stage 1: forces genAICaptureMessageContent off). Applies to eBPF agent.
+highSecurityMode: false
+# -- Enable agent/entity metadata reporting. Always true; the agent exports metadata to New Relic over HTTP.
+agentMetadataReporting: true
+# -- HTTP path normalization patterns. Each pattern must contain at least one * wildcard.
+# Use '!' prefix for exclusion patterns to preserve paths as-is (skip auto-clustering).
+# Applies to eBPF agent.
+# Example:
+# httpPathNormalizationPatterns:
+#   - "/api/users/*"
+#   - "/api/orders/*"
+#   - "!/health/*"
+httpPathNormalizationPatterns: []
+# -- Maximum number of bytes captured from an HTTP request/response body.
+# Default: 1048576 (1MB) when AI monitoring is enabled, otherwise 1024 (1KB).
+# Applies to eBPF agent.
+httpBodyLimitBytes: ""
+# -- Include port in server entity name (e.g. python:app:[80]). Set to false to omit the port (e.g. python:app).
+includePortInServerEntityIdentification: true
 
 # -- Process metrics (process-stats) cadence tuning.
 processStats:
@@ -188,7 +226,7 @@ logDataFilters:
 # Each protocol has the flexibility to selectively enable the type of OTLP data to export.
 # Metrics are sent by default when a protocol is enabled and it supports metrics. Note: AMQP, Kafka, DNS do not report metrics.
 # samplingLatency represents the sampling latency threshold for the spans to export.
-# Options: p1, p10, p50, p90, p99.
+# Options: any percentile from p0 to p99 (e.g., p0, p1, p5, p10, p50, p90, p99).
 protocols:
   global:
     # Controls maximum unlinked spans reported per protocol. Set to 0 to disable limit.
@@ -260,6 +298,14 @@ protocols:
     spans:
       enabled: true
       samplingLatency: "p50"
+  websocket:
+    enabled: true
+    # -- Reports local_port / server.port on INCOMING (server-side) WebSocket metrics.
+    # Off by default: adds one series per listener port, which can explode when a process listens on many ports.
+    includeServerLocalPort: false
+    # -- Reports remote_port / server.port on OUTGOING (client-side) WebSocket metrics.
+    # Off by default: adds one series per upstream port, which can explode with many upstreams.
+    includeClientRemotePort: false
 
 # Configuration to apply on the eBPF agent daemonset.
 ebpfAgent:
