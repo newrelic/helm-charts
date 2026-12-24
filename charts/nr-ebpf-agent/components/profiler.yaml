@@ -1,0 +1,66 @@
+---
+# Default values for the OpenTelemetry eBPF profiler DaemonSet.
+#
+# These are defaults only. Override any key in your own values file, with --set,
+# or under `nr-ebpf-agent:` in a parent chart; user values always take precedence.
+# Settings shared by all components live in the chart's values.yaml.
+
+profiler:
+  # -- Deploy the profiler DaemonSet.
+  enabled: true
+  image:
+    # -- Profiler image registry. Overrides `global.images.registry`. Defaults to docker.io
+    registry: ""
+    # -- Profiler image repository.
+    repository: otel/opentelemetry-collector-ebpf-profiler
+    # -- Profiler image tag (OpenTelemetry collector release version). Must match the OpenTelemetry
+    # collector core version the nrdot collector image is built on, e.g. 0.166.0 for a v0.166.0 core.
+    tag: "0.166.0"
+    # -- Image pull policy. Overrides `global.images.pullPolicy`.
+    pullPolicy: ""
+  # -- Pull secrets for the profiler pod only, e.g. `[{name: regcred}]`.
+  imagePullSecrets: []
+  # -- Full profiler config in the same structure as the OSS local.example.yaml.
+  # When set, used verbatim as the ConfigMap; reporterInterval and receiverConfig
+  # are ignored.
+  # Only change from OSS: replace exporter endpoint with ${PROFILER_OTLP_ENDPOINT}.
+  config: {}
+  # -- How often profiles are flushed. Used only when profiler.config is not set.
+  reporterInterval: 60s
+  # -- Raw receiver config merged into the profiling receiver block.
+  # Used only when profiler.config is not set.
+  receiverConfig: {}
+  # -- Profile data filters. Profiles of processes the eBPF agent has not identified are never sent.
+  # Only keepEntityName is implemented. Setting any other filter fails the install.
+  profileDataFilters:
+    # -- List of entity names whose profiles are sent to New Relic, e.g. `["checkout", "payments"]`.
+    # Empty = send the profiles of every app the eBPF agent identified.
+    keepEntityName: []
+    # -- NOT IMPLEMENTED YET. List of Kubernetes namespaces for which all data should be dropped.
+    # Use either dropNamespaces or keepNamespaces to filter namespaces, not both. If both are provided, keepNamespaces takes precedence.
+    dropNamespaces: []
+    # -- NOT IMPLEMENTED YET. List of Kubernetes namespaces for which all data should be sent.
+    # Use either dropNamespaces or keepNamespaces to filter namespaces, not both. If both are provided, keepNamespaces takes precedence.
+    keepNamespaces: []
+    # -- NOT IMPLEMENTED YET. Pod labels to match for filtering all data. Empty map means no label-based filtering
+    # Example: dropPodLabels: { "app": "frontend", "env": "production" }
+    # Use either dropPodLabels or keepPodLabels to filter based on pod labels, not both. If both are provided, keepPodLabels takes precedence.
+    dropPodLabels: {}
+    # -- NOT IMPLEMENTED YET. Pod labels to match for keeping all data. Empty map means no label-based filtering
+    # Example: keepPodLabels: { "app": "frontend", "env": "production" }
+    # Use either dropPodLabels or keepPodLabels to filter based on pod labels, not both. If both are provided, keepPodLabels takes precedence.
+    keepPodLabels: {}
+    # -- NOT IMPLEMENTED YET. List of entity names to drop profiles for.
+    dropEntityName: []
+  # -- Extra environment variables for the profiler container.
+  # PROFILER_OTLP_ENDPOINT is set by the chart: if set here it is ignored with a WARNING.
+  env: {}
+  resources:
+    limits:
+      # -- Max memory allocated to the container.
+      memory: 1Gi
+    requests:
+      # -- Min CPU allocated to the container.
+      cpu: 100m
+      # -- Min memory allocated to the container.
+      memory: 256Mi

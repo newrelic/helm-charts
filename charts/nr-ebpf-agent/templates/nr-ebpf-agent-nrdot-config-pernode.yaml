@@ -1,9 +1,15 @@
+{{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
 {{- if (include "nr-ebpf-agent.nrdotCollector.enabled" .) }}
 {{- $nsKeys := keys .Values.namespaceLicenseKeys | sortAlpha }}
 {{- $otlp := .Values.nrdotCollector.otlpReceiver }}
 {{- $sid := .Values.nrdotCollector.serviceId | default dict }}
-{{- if and $sid.enabled (not $otlp.enabled) }}
-{{- fail "nrdotCollector.serviceId.enabled needs nrdotCollector.otlpReceiver.enabled: it rewrites the OTLP pipelines." }}
+{{- $sidEnabled := ternary $sid.enabled .Values.profiler.enabled (ne ($sid.enabled | toString) "") }}
+{{- $entityEndpointEnabled := ternary .Values.entityEndpointEnabled .Values.profiler.enabled (ne (.Values.entityEndpointEnabled | toString) "") }}
+{{- if and $sidEnabled (not $entityEndpointEnabled) }}
+{{- fail "nrdotCollector.serviceId requires entityEndpointEnabled: true — nrserviceid cannot query the entity endpoint without it." }}
+{{- end }}
+{{- if and $sidEnabled (not $otlp.enabled) }}
+{{- fail "nrdotCollector.serviceId needs nrdotCollector.otlpReceiver.enabled: nrserviceid rewrites the OTLP pipelines." }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -15,8 +21,11 @@ metadata:
 data:
   pernode.yaml: |
     receivers:
+      {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "receivers")) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       {{- if $otlp.enabled }}
-      # OTLP from the eBPF agent (hostNetwork, on loopback) and from OBI, the profiler and other
+      # OTLP from the eBPF agent (hostNetwork, on loopback) and from the profiler and other
       # pods via the per-node Service (which forwards to the node IP, hence 0.0.0.0). Resource
       # attributes are set by the sender, so the otlp pipelines don't run resource detection
       # or k8s_attributes.
@@ -143,6 +152,7 @@ data:
       kubelet_stats:
         collection_interval: {{ .Values.nrdotCollector.collectionInterval }}
         auth_type: serviceAccount
+        # Fallback only: the nrdot-get-allocatable init container rewrites this to the node IP.
         endpoint: "https://${env:K8S_NODE_NAME}:10250"
         insecure_skip_verify: true
         metric_groups: [node, pod, container, volume]
@@ -320,6 +330,9 @@ data:
     #              regex: ${env:K8S_NODE_NAME}
     #              action: keep
     processors:
+      {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "processors")) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       # --- host_metrics processors (mirror the ebpf-host VM recipe) ---
       metrics_transform/host:
         transforms:
@@ -341,12 +354,6 @@ data:
                 aggregated_values: [ system, interrupt, softirq ]
                 new_value: system
                 aggregation_type: sum
-          - include: system.paging.operations
-            action: update
-            operations:
-              - action: aggregate_labels
-                label_set: [ direction ]
-                aggregation_type: sum
       filter/host:
         error_mode: ignore
         metrics:
@@ -362,7 +369,9 @@ data:
             - 'metric.name == "system.memory.usage" and (attributes["state"] == "slab_unreclaimable" or attributes["state"] == "inactive")'
             - 'IsMatch(metric.name, "^system.filesystem.(usage|inodes.usage)$") == true and attributes["state"] == "reserved"'
             - 'metric.name == "system.paging.usage" and attributes["state"] == "cached"'
-      # process.paging.faults: rename the fault-type attribute `type` to the semconv name
+            # minor = pgpgin/pgpgout: all block-device I/O (swap included), not paging; system.disk.io covers it.
+            - 'metric.name == "system.paging.operations" and attributes["type"] == "minor"'
+      # process.paging.faults and system.paging.operations: rename the fault-type attribute `type` to the semconv name
       # system.paging.fault.type (major/minor), the name the eBPF agent sent. The scraper's own
       # semconv form (process.paging.faults@v1) needs the alpha feature gate
       # scraper.process.EmitV1SystemConventions, which also switches process.cpu.utilization to
@@ -372,10 +381,19 @@ data:
         metric_statements:
           - context: datapoint
             statements:
-              - set(datapoint.attributes["system.paging.fault.type"], datapoint.attributes["type"]) where metric.name == "process.paging.faults"
-              - delete_key(datapoint.attributes, "type") where metric.name == "process.paging.faults"
+              - set(datapoint.attributes["system.paging.fault.type"], datapoint.attributes["type"]) where metric.name == "process.paging.faults" or metric.name == "system.paging.operations"
+              - delete_key(datapoint.attributes, "type") where metric.name == "process.paging.faults" or metric.name == "system.paging.operations"
+      # Temporary: gopsutil mem.SwapMemory multiplies every /proc/vmstat paging counter by a hardcoded 4096; undo it so values are page counts.
+      # Watch gopsutil for a fix and remove this once it lands (re-check on every gopsutil bump).
+      transform/host_paging_scale:
+        error_mode: ignore
+        metric_statements:
+          - context: datapoint
+            statements:
+              # major = pswpin/pswpout, which the kernel already counts in pages: exact on any page size.
+              - set(datapoint.value_int, datapoint.value_int / 4096) where metric.name == "system.paging.operations" and datapoint.attributes["system.paging.fault.type"] == "major"
       # A process with no page faults in the interval sends nothing, as the eBPF agent did.
-      # Must run after cumulativetodelta.
+      # Must run after cumulative_to_delta.
       filter/host_drop_zero_page_faults:
         error_mode: ignore
         metrics:
@@ -424,14 +442,6 @@ data:
               - delete_key(resource.attributes, "container.id")
               - set(resource.attributes["container.name"], resource.attributes["k8s.container.name"]) where resource.attributes["k8s.container.name"] != nil
               - delete_key(resource.attributes, "k8s.container.name")
-      attributes/host_paging:
-        include:
-          match_type: strict
-          metric_names:
-            - system.paging.operations
-        actions:
-          - key: type
-            action: delete
       # host.name from the OS (hostNetwork: the node's hostname, same as the eBPF agent);
       # host.id comes from resource/host_id instead of this container's machine-id.
       resource_detection/host_system:
@@ -481,6 +491,28 @@ data:
           - key: newrelic.chart.version
             value: {{ .Chart.Version | quote }}
             action: upsert
+      # The VM recipe's OTEL_RESOURCE_ATTRIBUTES host tags (infra agent hostinfo sources), so node HOST
+      # entities get the same tags; the nrdot-get-allocatable init container fills in each node's values.
+      resource/host_info:
+        attributes:
+          - key: kernelVersion
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: linuxDistribution
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: coreCount
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: processorCount
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: systemMemoryBytes
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
+          - key: fullHostname
+            value: <HOST_INFO_PLACEHOLDER>
+            action: upsert
       memory_limiter:
         check_interval: 1s
         limit_percentage: 80
@@ -488,6 +520,10 @@ data:
       k8s_attributes:
         auth_type: serviceAccount
         passthrough: false
+        # kubelet_stats only reports this node's pods (canonical nr-k8s-otel-collector
+        # filters the same way).
+        filter:
+          node_from_env_var: K8S_NODE_NAME
         extract:
           metadata:
             - k8s.pod.name
@@ -581,7 +617,7 @@ data:
       # 15-20x the datapoints. No NR K8s UI facets by interface — the pod/workload overview
       # dashboards query max()/FACET k8s.pod.name — and low_data_mode_inator only deletes the
       # `interface` attr, which strips the label but does not merge the series. Summing the
-      # per-interface deltas here (runs after cumulativetodelta) yields the per-pod total.
+      # per-interface deltas here (runs after cumulative_to_delta) yields the per-pod total.
       # label_set names the pod-identity resource attrs so every leftover datapoint label
       # (interface/id/name) collapses — same idiom as metrics_transform/sum_container_metrics_per_node.
       # LDM-gated so lowDataMode=false keeps full per-interface fidelity (parity with canonical,
@@ -610,10 +646,10 @@ data:
             - metric.name == "up"
             - IsMatch(metric.name, "^scrape_.*")
       # Parity with canonical nr-k8s-otel-collector (metrics/nr_prometheus_cadv_kubelet).
-      # Drop zero-valued container network counters before cumulativetodelta — cadvisor
+      # Drop zero-valued container network counters before cumulative_to_delta — cadvisor
       # emits container_network_*_errors_total for every pod-series at a cumulative 0
       # (verified: min=max=0), which canonical drops. Family is kept; only zero datapoints
-      # are removed (UI charts render via "(... or 0)"). Must run pre-cumulativetodelta so
+      # are removed (UI charts render via "(... or 0)"). Must run pre-cumulative_to_delta so
       # value_double is the raw cumulative (a 0 delta on a nonzero counter would over-drop).
       filter/nr_exclude_container_zero_values:
         metrics:
@@ -628,10 +664,10 @@ data:
           - delete_key(resource.attributes, "k8s.namespace.name")
           - delete_key(resource.attributes, "k8s.container.name")
           - delete_key(resource.attributes, "k8s.node.name")
-          - set(resource.attributes["k8s.pod.name"], resource.attributes["pod"])
-          - set(resource.attributes["k8s.namespace.name"], resource.attributes["namespace"])
-          - set(resource.attributes["k8s.container.name"], resource.attributes["container"])
-          - set(resource.attributes["k8s.node.name"], resource.attributes["node"])
+          - set(resource.attributes["k8s.pod.name"], resource.attributes["pod"]) where resource.attributes["pod"] != nil
+          - set(resource.attributes["k8s.namespace.name"], resource.attributes["namespace"]) where resource.attributes["namespace"] != nil
+          - set(resource.attributes["k8s.container.name"], resource.attributes["container"]) where resource.attributes["container"] != nil
+          - set(resource.attributes["k8s.node.name"], resource.attributes["node"]) where resource.attributes["node"] != nil
           - delete_key(resource.attributes, "pod")
           - delete_key(resource.attributes, "namespace")
           - delete_key(resource.attributes, "container")
@@ -681,6 +717,17 @@ data:
           - key: k8s.node.name
             value: ${env:K8S_NODE_NAME}
             action: upsert
+      # Static pods (apiserver, etcd, controller-manager, scheduler): kubelet_stats
+      # reports the kubelet's config-hash UID, not the mirror pod's API UID, so
+      # k8s_attributes finds no pod and sets no k8s.node.name. It picks the first
+      # pod_association rule whose attributes are present (uid) and never falls back,
+      # so a name/namespace rule after uid can't help. kubelet_stats only reports this
+      # node's pods, so fill the node name from env; insert never overwrites.
+      resource/node_name_fallback:
+        attributes:
+          - key: k8s.node.name
+            value: ${env:K8S_NODE_NAME}
+            action: insert
       transform/strip_labels_for_per_node_aggregation:
         metric_statements:
           - context: datapoint
@@ -724,7 +771,7 @@ data:
             metric_names:
               - node.cpu.usage.percentage
               - node.memory.usage.percentage
-      cumulativetodelta: {}
+      cumulative_to_delta: {}
       {{- if $otlp.enabled }}
       # Same limits as e-nrdot-collector's host config (distributions/e-nrdot-collector/config.yaml).
       transform/otlp:
@@ -740,7 +787,7 @@ data:
               - truncate_all(resource.attributes, 4095)
       # Default batching for OTLP; `batch` below is sized for the scrape interval.
       batch/otlp: {}
-      {{- if $sid.enabled }}
+      {{- if $sidEnabled }}
       # Supplies container.id (and k8s.* where the sender didn't set them; set values are kept)
       # for nrserviceid's container rules. No `connection` association: the profiler connects
       # from its own pod IP, so it would match that pod as the sender and stamp its
@@ -755,10 +802,17 @@ data:
         pod_association:
           - sources: [{ from: resource_attribute, name: container.id }]
       # Rewrites service.name to the agent's name for the sending process; a miss leaves data as is.
+      # drop_unidentified_profiles: drops the OTel eBPF Profiler's profiles of processes the eBPF agent has not identified.
       nrserviceid:
         extension: nrserviceid
+        drop_unidentified_profiles: true
       {{- end }}
       {{- if .Values.profiler.enabled }}
+      # The OTel eBPF Profiler sends on-CPU samples without a value. This sets that value to the number of
+      # times the stack was sampled, which the New Relic flamegraph sums. Samples that already have a
+      # value are left unchanged.
+      profilevalue:
+
       # The UI doesn't show profiles without `host`. Set to the node's hostname: the host.name that
       # resource_detection/host_system (before this in the pipeline) sets the same way as for host metrics.
       resource/profiles:
@@ -767,15 +821,27 @@ data:
             from_attribute: host.name
             action: upsert
       {{- end }}
+      {{- if .Values.profiler.profileDataFilters.keepEntityName }}
+      # Entity-name allow-list, applied after nrserviceid so it matches the name the eBPF agent gives
+      # the process (the entity name in New Relic), also for apps that set no OTEL_SERVICE_NAME.
+      # A profile is dropped when its service.name matches none of the allowed names (including none).
+      filter/entity:
+        error_mode: ignore
+        profile_conditions:
+          - {{ range $i, $n := .Values.profiler.profileDataFilters.keepEntityName }}{{ if $i }} and {{ end }}resource.attributes["service.name"] != {{ $n | quote }}{{ end }}
+      {{- end }}
       {{- end }}
       batch:
         send_batch_size: 800
         send_batch_max_size: 1000
         timeout: {{ .Values.nrdotCollector.collectionInterval }}
     extensions:
+      {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "extensions")) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       health_check:
         endpoint: 0.0.0.0:13133
-      {{- if $sid.enabled }}
+      {{- if $sidEnabled }}
       # Polls the eBPF agent's entity endpoint on this node (both pods are hostNetwork).
       nrserviceid:
         endpoint: {{ $sid.endpoint }}
@@ -827,16 +893,19 @@ data:
         compression: gzip
     {{- end }}
     service:
-      extensions: [health_check{{ if $sid.enabled }}, nrserviceid{{ end }}]
+      extensions: [health_check{{ if $sidEnabled }}, nrserviceid{{ end }}{{ include "nr-ebpf-agent.nrdot.extraConfig.serviceExtensionsCsv" (dict "ctx" $ "roleKey" "sidecar") }}]
       pipelines:
+        {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "pipelines")) }}
+        {{- . | nindent 8 }}
+        {{- end }}
         # Node-scoped (no namespace): always the default account.
         metrics/host:
           receivers: [host_metrics]
-          processors: [memory_limiter, metrics_transform/host, filter/host, attributes/host_paging, transform/host_paging_fault_type, transform/host_process_k8s, k8s_attributes/host_process, transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, cumulativetodelta, filter/host_drop_zero_page_faults, batch]
+          processors: [memory_limiter, metrics_transform/host, filter/host, transform/host_paging_fault_type, transform/host_paging_scale, transform/host_process_k8s, k8s_attributes/host_process, transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, resource/host_info, cumulative_to_delta, filter/host_drop_zero_page_faults, batch]
           exporters: [otlp_http/acct-default]
         metrics/in:
           receivers: [kubelet_stats]
-          processors: [memory_limiter, metricsgeneration/calculate_percentage_for_pods, k8s_attributes, transform/set_volume_persistent, resource_detection/cloudproviders, resource/newrelic, cumulativetodelta, {{- if include "nr-ebpf-agent.lowDataMode" . }} transform/low_data_mode_inator,{{- end }} batch]
+          processors: [memory_limiter, metricsgeneration/calculate_percentage_for_pods, k8s_attributes, resource/node_name_fallback, transform/set_volume_persistent, resource_detection/cloudproviders, resource/newrelic, cumulative_to_delta, {{- if include "nr-ebpf-agent.lowDataMode" . }} transform/low_data_mode_inator,{{- end }} batch]
           exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         # Per-node CPU/memory usage % (cluster gauge). Separate copy of the
         # kubelet_stats stream; filter/keep_only_generated_metrics drops everything
@@ -847,7 +916,7 @@ data:
           exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         metrics/cadvisor:
           receivers: [prometheus/cadvisor]
-          processors: [memory_limiter, filter/drop_scrape_meta_metrics,{{- if include "nr-ebpf-agent.lowDataMode" . }} filter/nr_exclude_container_zero_values,{{- end }} resource/drop_scrape_meta, groupbyattrs, transform/cadvisor_attrs, resource_detection/cloudproviders, resource/newrelic, k8s_attributes/cadvisor, cumulativetodelta, {{- if include "nr-ebpf-agent.lowDataMode" . }} metrics_transform/aggregate_container_network_interfaces, transform/low_data_mode_inator,{{- end }} batch]
+          processors: [memory_limiter, filter/drop_scrape_meta_metrics,{{- if include "nr-ebpf-agent.lowDataMode" . }} filter/nr_exclude_container_zero_values,{{- end }} resource/drop_scrape_meta, groupbyattrs, transform/cadvisor_attrs, resource_detection/cloudproviders, resource/newrelic, k8s_attributes/cadvisor, cumulative_to_delta, {{- if include "nr-ebpf-agent.lowDataMode" . }} metrics_transform/aggregate_container_network_interfaces, transform/low_data_mode_inator,{{- end }} batch]
           exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         # Kubelet /metrics (node-scoped: no pod/namespace label, so no cadvisor-style attr
         # remap). resource/node_identity stamps k8s.node.name from $K8S_NODE_NAME (this
@@ -857,11 +926,11 @@ data:
         # Re-enable together with the receiver if strict nri-bundle parity is dropped.
         # metrics/kubelet:
         #   receivers: [prometheus/kubelet]
-        #   processors: [memory_limiter, resource/drop_scrape_meta, resource/node_identity, resource_detection/cloudproviders, resource/newrelic, cumulativetodelta, batch]
+        #   processors: [memory_limiter, resource/drop_scrape_meta, resource/node_identity, resource_detection/cloudproviders, resource/newrelic, cumulative_to_delta, batch]
         #   exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         {{- if $otlp.enabled }}
-        # OTLP from the eBPF agent and OBI, routed by k8s.namespace.name like the data above.
-        {{- $sidProcs := ternary "k8s_attributes/otlp, nrserviceid, " "" (not (not $sid.enabled)) }}
+        # OTLP from the eBPF agent, routed by k8s.namespace.name like the data above.
+        {{- $sidProcs := ternary "k8s_attributes/otlp, nrserviceid, " "" (not (not $sidEnabled)) }}
         traces/otlp:
           receivers: [otlp]
           processors: [memory_limiter, {{ $sidProcs }}transform/otlp, batch/otlp]
@@ -876,9 +945,10 @@ data:
           exporters: [{{ if $nsKeys }}routing/logs{{ else }}otlp_http/acct-default{{ end }}]
         {{- if .Values.profiler.enabled }}
         # From the profiler DaemonSet. Default account only, and no batch (profiles support neither).
+        # profilevalue runs after the filter, so it only handles the profiles that are kept.
         profiles/otlp:
           receivers: [otlp]
-          processors: [memory_limiter, {{ $sidProcs }}resource_detection/host_system, resource/host, resource/profiles]
+          processors: [memory_limiter, {{ $sidProcs }}{{ if .Values.profiler.profileDataFilters.keepEntityName }}filter/entity, {{ end }}profilevalue, resource_detection/host_system, resource/host, resource/profiles]
           exporters: [otlp/profiles]
         {{- end }}
         {{- end }}
