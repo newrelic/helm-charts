@@ -330,6 +330,9 @@ data:
     #              regex: ${env:K8S_NODE_NAME}
     #              action: keep
     processors:
+      {{- with (include "nr-ebpf-agent.nrdot.dataFilters.processors" .) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "processors")) }}
       {{- . | nindent 6 }}
       {{- end }}
@@ -428,6 +431,10 @@ data:
             - k8s.namespace.name
             - k8s.deployment.name
             - k8s.container.name
+        {{- with (include "nr-ebpf-agent.nrdot.dataFilters.extractLabels" .) }}
+          labels:
+            {{- . | nindent 12 }}
+        {{- end }}
         pod_association:
           - sources: [{ from: resource_attribute, name: k8s.pod.uid }]
       # container.id must not reach New Relic: HOST entity synthesis skips process metrics
@@ -537,6 +544,10 @@ data:
             - k8s.replicaset.name
             - k8s.cronjob.name
             - k8s.job.name
+        {{- with (include "nr-ebpf-agent.nrdot.dataFilters.extractLabels" .) }}
+          labels:
+            {{- . | nindent 12 }}
+        {{- end }}
         pod_association:
           - sources: [{ from: resource_attribute, name: k8s.pod.ip }]
           - sources: [{ from: resource_attribute, name: k8s.pod.uid }]
@@ -685,6 +696,10 @@ data:
             - k8s.replicaset.name
             - k8s.cronjob.name
             - k8s.job.name
+        {{- with (include "nr-ebpf-agent.nrdot.dataFilters.extractLabels" .) }}
+          labels:
+            {{- . | nindent 12 }}
+        {{- end }}
         pod_association:
           - sources:
             - { from: resource_attribute, name: k8s.pod.name }
@@ -879,17 +894,17 @@ data:
     service:
       extensions: [health_check{{ if $sidEnabled }}, nrserviceid{{ end }}{{ include "nr-ebpf-agent.nrdot.extraConfig.serviceExtensionsCsv" (dict "ctx" $ "roleKey" "sidecar") }}]
       pipelines:
-        {{- with (include "nr-ebpf-agent.nrdot.extraConfig.section" (dict "ctx" $ "roleKey" "sidecar" "section" "pipelines")) }}
+        {{- with (include "nr-ebpf-agent.nrdot.extraConfig.pipelinesFiltered" (dict "ctx" $ "roleKey" "sidecar")) }}
         {{- . | nindent 8 }}
         {{- end }}
         # Node-scoped (no namespace): always the default account.
         metrics/host:
           receivers: [host_metrics]
-          processors: [memory_limiter, metrics_transform/host, filter/host, transform/host_paging_fault_type, transform/host_paging_scale, transform/host_process_k8s, k8s_attributes/host_process, transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, resource/host_info, cumulative_to_delta, filter/host_drop_zero_page_faults, batch]
+          processors: [memory_limiter, metrics_transform/host, filter/host, transform/host_paging_fault_type, transform/host_paging_scale, transform/host_process_k8s, k8s_attributes/host_process, {{ include "nr-ebpf-agent.nrdot.dataFilters.pipelineProcs" . }}transform/host_process_k8s_names, resource_detection/host_system, resource/host_id, resource_detection/host_cloud, resource/host, resource/host_info, cumulative_to_delta, filter/host_drop_zero_page_faults, batch]
           exporters: [otlp_http/acct-default]
         metrics/in:
           receivers: [kubelet_stats]
-          processors: [memory_limiter, metricsgeneration/calculate_percentage_for_pods, k8s_attributes, resource/node_name_fallback, transform/set_volume_persistent, resource_detection/cloudproviders, resource/newrelic, cumulative_to_delta, {{- if include "nr-ebpf-agent.lowDataMode" . }} transform/low_data_mode_inator,{{- end }} batch]
+          processors: [memory_limiter, metricsgeneration/calculate_percentage_for_pods, k8s_attributes, {{ include "nr-ebpf-agent.nrdot.dataFilters.pipelineProcs" . }}resource/node_name_fallback, transform/set_volume_persistent, resource_detection/cloudproviders, resource/newrelic, cumulative_to_delta, {{- if include "nr-ebpf-agent.lowDataMode" . }} transform/low_data_mode_inator,{{- end }} batch]
           exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         # Per-node CPU/memory usage % (cluster gauge). Separate copy of the
         # kubelet_stats stream; filter/keep_only_generated_metrics drops everything
@@ -900,7 +915,7 @@ data:
           exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         metrics/cadvisor:
           receivers: [prometheus/cadvisor]
-          processors: [memory_limiter, filter/drop_scrape_meta_metrics,{{- if include "nr-ebpf-agent.lowDataMode" . }} filter/nr_exclude_container_zero_values,{{- end }} resource/drop_scrape_meta, groupbyattrs, transform/cadvisor_attrs, resource_detection/cloudproviders, resource/newrelic, k8s_attributes/cadvisor, cumulative_to_delta, {{- if include "nr-ebpf-agent.lowDataMode" . }} metrics_transform/aggregate_container_network_interfaces, transform/low_data_mode_inator,{{- end }} batch]
+          processors: [memory_limiter, filter/drop_scrape_meta_metrics,{{- if include "nr-ebpf-agent.lowDataMode" . }} filter/nr_exclude_container_zero_values,{{- end }} resource/drop_scrape_meta, groupbyattrs, transform/cadvisor_attrs, resource_detection/cloudproviders, resource/newrelic, k8s_attributes/cadvisor, {{ include "nr-ebpf-agent.nrdot.dataFilters.pipelineProcs" . }}cumulative_to_delta, {{- if include "nr-ebpf-agent.lowDataMode" . }} metrics_transform/aggregate_container_network_interfaces, transform/low_data_mode_inator,{{- end }} batch]
           exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
         # Kubelet /metrics (node-scoped: no pod/namespace label, so no cadvisor-style attr
         # remap). resource/node_identity stamps k8s.node.name from $K8S_NODE_NAME (this

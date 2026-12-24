@@ -33,6 +33,29 @@ nrdotCollector:
   kubectlImage:
     repository: alpine/k8s
     tag: "1.32.3"
+  # -- Drop/keep filters for the nrdot infra telemetry (metrics), same idea as the eBPF agent's
+  # `allDataFilters`. A `keep*` setting takes precedence over its `drop*` counterpart. Data that
+  # does not carry the attribute (e.g. node-level metrics have no namespace) is never filtered.
+  # Namespace routing (`namespaceLicenseKeys`) is unaffected: filtering happens before routing.
+  dataFilters:
+    # -- Namespaces whose data is dropped. Example: ["kube-system"]
+    dropNamespaces: []
+    # -- Only data from these namespaces is sent (others are dropped).
+    keepNamespaces: []
+    # -- Drop data of pods whose labels match ALL of these pairs. Example: { "app": "frontend", "env": "production" }
+    dropPodLabels: {}
+    # -- Only send data of pods whose labels match ALL of these pairs.
+    keepPodLabels: {}
+    # -- Entity names to drop. Matched exactly against the pod and workload names
+    # (k8s.pod.name, k8s.deployment/daemonset/statefulset/cronjob/job.name).
+    dropEntityName: []
+    # -- Only send data for these entity names (same matching as dropEntityName).
+    keepEntityName: []
+    # -- Also apply the filters to pipelines added through `sidecar.configMap.extraConfig.pipelines`
+    # (OHI / discovery). The chart inserts the filter processors before each pipeline's `batch`
+    # processor, so those fragments need no knowledge of the base config. Pod-label filtering
+    # needs `k8s_attributes` earlier in that pipeline. No effect while no filter is set.
+    applyToExtraConfigPipelines: true
   sidecar:
     # -- OHI/discovery injection (per-node collector): merge-delta spliced into the base
     # config. Optional map keys: receivers, processors, extensions, pipelines.
