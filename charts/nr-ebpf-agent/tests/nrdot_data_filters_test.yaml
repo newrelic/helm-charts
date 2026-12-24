@@ -1,0 +1,147 @@
+suite: nrdotCollector.dataFilters (drop/keep namespaces, pod labels, entity name)
+templates:
+  - templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+  - templates/nr-ebpf-agent-nrdot-config-cluster.yaml
+release:
+  name: my-release
+  namespace: my-namespace
+
+tests:
+  - it: adds no filter processor by default
+    set: &base
+      cluster: test-cluster
+      licenseKey: test-license-key
+      ebpfAgent: { image: { tag: "1.4.3" } }
+      nrdotCollector:
+        enabled: true
+    asserts:
+      - notMatchRegex:
+          path: data["pernode.yaml"]
+          pattern: "user_data_filters"
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+      - notMatchRegex:
+          path: data["cluster.yaml"]
+          pattern: "user_data_filters"
+        template: templates/nr-ebpf-agent-nrdot-config-cluster.yaml
+
+  - it: drops namespaces and wires the filter into the pipelines
+    set:
+      <<: *base
+      nrdotCollector:
+        enabled: true
+        dataFilters:
+          dropNamespaces: [kube-system]
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'k8s.namespace.name"\]\s+==\s+"kube-system"'
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: "k8s_attributes, filter/user_data_filters, resource/node_name_fallback"
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+      - matchRegex:
+          path: data["cluster.yaml"]
+          pattern: "k8s_attributes, filter/user_data_filters, cumulative_to_delta"
+        template: templates/nr-ebpf-agent-nrdot-config-cluster.yaml
+
+  - it: keepNamespaces takes precedence over dropNamespaces
+    set:
+      <<: *base
+      nrdotCollector:
+        enabled: true
+        dataFilters:
+          keepNamespaces: [prod]
+          dropNamespaces: [kube-system]
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'not\s+\(resource.attributes\["k8s.namespace.name"\]\s+==\s+"prod"\)'
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+      - notMatchRegex:
+          path: data["pernode.yaml"]
+          pattern: '== "kube-system"'
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+
+  - it: extracts pod labels, filters on them and removes the temporary attribute
+    set:
+      <<: *base
+      nrdotCollector:
+        enabled: true
+        dataFilters:
+          dropPodLabels: { app: frontend }
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: "tag_name: nr.filter.pod.label.app"
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: "filter/user_data_filters, transform/user_data_filters_cleanup"
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+      - matchRegex:
+          path: data["cluster.yaml"]
+          pattern: "tag_name: nr.filter.pod.label.app"
+        template: templates/nr-ebpf-agent-nrdot-config-cluster.yaml
+
+  - it: matches entity names against pod and workload names
+    set:
+      <<: *base
+      nrdotCollector:
+        enabled: true
+        dataFilters:
+          dropEntityName: [foo]
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'k8s.deployment.name"\]\s+== "foo"'
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+
+  - it: injects the filters into extraConfig pipelines before batch, leaving other pipelines alone when unset
+    set:
+      <<: *base
+      nrdotCollector:
+        enabled: true
+        dataFilters:
+          dropPodLabels: { app: redis }
+        sidecar:
+          configMap:
+            extraConfig:
+              pipelines:
+                metrics/ohi:
+                  receivers: [redis]
+                  processors: [memory_limiter, k8s_attributes, cumulative_to_delta, batch]
+                  exporters: [otlp_http/acct-default]
+                metrics/nobatch:
+                  receivers: [redis]
+                  processors: [k8s_attributes]
+                  exporters: [otlp_http/acct-default]
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: "- cumulative_to_delta\\s+- filter/user_data_filters\\s+- transform/user_data_filters_cleanup\\s+- batch"
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: "- k8s_attributes\\s+- filter/user_data_filters\\s+- transform/user_data_filters_cleanup\\s+receivers"
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+
+  - it: does not touch extraConfig pipelines when no filter is set or the switch is off
+    set:
+      <<: *base
+      nrdotCollector:
+        enabled: true
+        dataFilters: { dropNamespaces: [x], applyToExtraConfigPipelines: false }
+        sidecar:
+          configMap:
+            extraConfig:
+              pipelines:
+                metrics/ohi:
+                  receivers: [redis]
+                  processors: [memory_limiter, batch]
+                  exporters: [otlp_http/acct-default]
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: "- memory_limiter\\s+- batch\\s+receivers"
+        template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
