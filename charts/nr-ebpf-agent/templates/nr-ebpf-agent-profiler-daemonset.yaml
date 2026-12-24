@@ -63,7 +63,8 @@ spec:
         - name: profiler
           image: {{ include "nr-ebpf-agent.profiler.image" . }}
           imagePullPolicy: {{ include "nr-ebpf-agent.profiler.imagePullPolicy" . }}
-          command: ["/profiler/otelcol-ebpf-profiler", "--config=/etc/profiler/config.yaml", "--feature-gates=+service.profilesSupport"]
+          # The OTLP Profiles signal is Alpha and off by default; the gate is not a user setting.
+          args: ["--config=/etc/profiler/config.yaml", "--feature-gates=+service.profilesSupport"]
           resources: {{ .Values.profiler.resources | toYaml | nindent 12 }}
           {{- $profilerEnv := dict }}
           {{- include "nr-ebpf-agent.protected.userMap" (dict "context" . "path" "profiler.env" "into" $profilerEnv) }}

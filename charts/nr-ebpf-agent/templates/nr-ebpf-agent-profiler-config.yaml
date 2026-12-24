@@ -1,5 +1,11 @@
 {{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
 {{- if .Values.profiler.enabled }}
+{{- $pdf := .Values.profiler.profileDataFilters }}
+{{- range $k := list "dropNamespaces" "keepNamespaces" "dropPodLabels" "keepPodLabels" "dropEntityName" }}
+{{- if get $pdf $k }}
+{{- fail (printf "profiler.profileDataFilters.%s is not implemented yet; only profiler.profileDataFilters.keepEntityName is supported" $k) }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -24,7 +30,7 @@ data:
         {{- end }}
         reporter_interval: {{ .Values.profiler.reporterInterval }}
     exporters:
-      otlp:
+      otlp_grpc:
         # The per-node nrdot collector's receiver, through its node-local Service.
         endpoint: {{ include "nr-ebpf-agent.nrdot.pernode.otlpGrpcAddress" . }}
         tls:
@@ -36,6 +42,6 @@ data:
       pipelines:
         profiles:
           receivers: [profiling]
-          exporters: [otlp]
+          exporters: [otlp_grpc]
     {{- end }}
 {{- end }}
