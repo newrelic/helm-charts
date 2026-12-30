@@ -9,8 +9,8 @@ metadata:
     app.kubernetes.io/instance: nr-k8s-otel-collector
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: nr-k8s-otel-collector
-    app.kubernetes.io/version: 1.2.0
-    helm.sh/chart: nr-k8s-otel-collector-0.13.0
+    app.kubernetes.io/version: 1.19.0
+    helm.sh/chart: nr-k8s-otel-collector-0.16.1
 spec:
   replicas: 1
   minReadySeconds: 5
@@ -26,7 +26,7 @@ spec:
         app.kubernetes.io/name: nr-k8s-otel-collector
         component: deployment
       annotations:
-        checksum/config: 19aa803d5dcfed3c95d6b12d0de9a34ab46ec3b8b3ccc3ec021a73d6392c09b9
+        checksum/config: 5c8794aaa0358711dba82bd9b02aa050273af572b538680123a39121b87b1beb
     spec:
       serviceAccountName: nr-k8s-otel-collector
       containers:
@@ -40,7 +40,7 @@ spec:
             readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 1001
-          image: "docker.io/newrelic/nrdot-collector:1.14.0"
+          image: "docker.io/newrelic/nrdot-collector:1.19.0"
           imagePullPolicy: IfNotPresent
           args:
             - --config
@@ -77,3 +77,4 @@ spec:
         - name: deployment-config
           configMap:
             name: nr-k8s-otel-collector-deployment-config
+

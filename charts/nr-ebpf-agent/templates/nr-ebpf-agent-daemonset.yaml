@@ -6,7 +6,11 @@
 {{- if and .Values.customOtlpEndpointTlsCertSecret (not .Values.customOtlpEndpoint) }}
   {{- fail "customOtlpEndpointTlsCertSecret is set but customOtlpEndpoint is not provided. Please provide a customOtlpEndpoint or remove the TLS cert configuration." }}
 {{- end }}
+{{- if and (hasKey .Values "agentMetadataReporting") (not (or (eq (toString .Values.agentMetadataReporting) "true") (eq (toString .Values.agentMetadataReporting) "false"))) }}
+  {{- fail (printf "agentMetadataReporting must be a boolean (true or false), got '%v'." .Values.agentMetadataReporting) }}
+{{- end }}
 {{- $region := include "newrelic.common.region" . }}
+{{- $kernelHeaderInstallerEnabled := eq (include "nr-ebpf-agent.kernelHeaderInstaller.enabled" .) "true" }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -47,6 +51,7 @@ spec:
       dnsConfig:
         {{- . | nindent 8 }}
       {{- end }}
+      {{- if $kernelHeaderInstallerEnabled }}
       initContainers:
       - name: kernel-header-installer
         image: {{ include "nr-ebpf-agent.initContainerImage" . }}
@@ -62,6 +67,7 @@ spec:
           mountPath: /host
         - name: kernel-headers-volume
           mountPath: /kernel-headers
+      {{- end }}
 
       containers:
       - name: nr-ebpf-agent
@@ -191,9 +197,17 @@ spec:
           - name: AGENT_SERVICE_NAME
             value: {{ include "nr-ebpf-agent.service.name" . }}
           - name: REPORT_APM_DATA
+          {{- if hasKey .Values "reportApmData" }}
             value: "{{ .Values.reportApmData }}"
+          {{- else }}
+            value: "auto"
+          {{- end }}
           - name: REPORT_NETWORK_METRICS
+          {{- if hasKey .Values "reportNetworkMetrics" }}
             value: "{{ .Values.reportNetworkMetrics }}"
+          {{- else }}
+            value: "auto"
+          {{- end }}
           - name: REPORT_HOST_WIDE_NETWORK_METRICS
             value: "{{ .Values.reportHostWideNetworkMetrics }}"
           - name: REPORT_LOGS
@@ -202,8 +216,12 @@ spec:
           {{- else if hasKey .Values "logReporting" }}
             value: "{{ .Values.logReporting }}"
           {{- else }}
-            value: "false"
+            value: "auto"
           {{- end }}
+          - name: ENABLE_AGENT_METADATA_REPORTING
+            value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
+          - name: HIGH_SECURITY_MODE
+            value: "{{ .Values.highSecurityMode | default false }}"
           - name: AI_MONITORING_ENABLED
             value: "{{ if .Values.ai_monitoring }}{{ .Values.ai_monitoring.enabled | default false }}{{ else }}false{{ end }}"
           - name: AI_MONITORING_SAMPLING_LATENCY
@@ -212,30 +230,14 @@ spec:
           - name: AI_MONITORING_SAMPLING_ERROR_RATE
             value: "{{ .Values.ai_monitoring.samplingErrorRate }}"
           {{- end }}
-          - name: REPORT_INFRA
-            value: "{{ include "nr-ebpf-agent.reportInfra" . }}"
-          - name: LOW_DATA_MODE
-            value: "{{ if include "nr-ebpf-agent.lowDataMode" . }}true{{ else }}false{{ end }}"
-          - name: PROCESS_STATS_LDM_INTERVAL_SECONDS
-            value: "{{ .Values.processStats.lowDataModeIntervalSeconds | default 60 }}"
           - name: AI_MONITORING_GENAI_CAPTURE_MESSAGE_CONTENT
             value: "{{ if .Values.ai_monitoring }}{{ .Values.ai_monitoring.genAICaptureMessageContent | default false }}{{ else }}false{{ end }}"
-          - name: ENTITY_ENDPOINT_ENABLED
-            value: "{{ if ne (.Values.entityEndpointEnabled | toString) "" }}{{ .Values.entityEndpointEnabled }}{{ else }}{{ if .Values.profiler.enabled }}true{{ else }}false{{ end }}{{ end }}"
-          - name: HIGH_SECURITY_MODE
-            value: "{{ .Values.highSecurityMode | default false }}"
-          - name: DT_PROPAGATION
-            value: "{{ .Values.dtPropagation | default "all" }}"
-          - name: ENABLE_AGENT_METADATA_REPORTING
-            value: "{{ if hasKey .Values "agentMetadataReporting" }}{{ .Values.agentMetadataReporting }}{{ else }}true{{ end }}"
           {{- if .Values.httpPathNormalizationPatterns }}
           - name: HTTP_PATH_NORMALIZATION_PATTERNS
             value: "{{ .Values.httpPathNormalizationPatterns | join "|" }}"
           {{- end }}
           - name: HTTP_BODY_LIMIT_BYTES
             value: "{{ .Values.httpBodyLimitBytes }}"
-          - name: INCLUDE_PORT_IN_SERVER_ENTITY_IDENTIFICATION
-            value: "{{ .Values.includePortInServerEntityIdentification | default true }}"
           {{- if hasKey .Values.protocols.websocket "includeServerLocalPort" }}
           - name: PROTOCOLS_WEBSOCKET_INCLUDE_SERVER_LOCAL_PORT
             value: "{{ .Values.protocols.websocket.includeServerLocalPort }}"
@@ -244,6 +246,18 @@ spec:
           - name: PROTOCOLS_WEBSOCKET_INCLUDE_CLIENT_REMOTE_PORT
             value: "{{ .Values.protocols.websocket.includeClientRemotePort }}"
           {{- end }}
+          - name: REPORT_INFRA
+            value: "{{ include "nr-ebpf-agent.reportInfra" . }}"
+          - name: LOW_DATA_MODE
+            value: "{{ if include "nr-ebpf-agent.lowDataMode" . }}true{{ else }}false{{ end }}"
+          - name: PROCESS_STATS_LDM_INTERVAL_SECONDS
+            value: "{{ .Values.processStats.lowDataModeIntervalSeconds | default 60 }}"
+          - name: ENTITY_ENDPOINT_ENABLED
+            value: "{{ if ne (.Values.entityEndpointEnabled | toString) "" }}{{ .Values.entityEndpointEnabled }}{{ else }}{{ if .Values.profiler.enabled }}true{{ else }}false{{ end }}{{ end }}"
+          - name: DT_PROPAGATION
+            value: "{{ .Values.dtPropagation | default "all" }}"
+          - name: INCLUDE_PORT_IN_SERVER_ENTITY_IDENTIFICATION
+            value: "{{ .Values.includePortInServerEntityIdentification | default true }}"
 
           {{- if or .Values.otlpProxy.host .Values.otlpProxy.url }}
           {{- if .Values.otlpProxy.host }}
@@ -366,6 +380,59 @@ spec:
           - name: KEEP_FILE_LOG_FOR_ENTITY_REGEX
             value: {{ .Values.logDataFilters.applicationLogReporting.keepFileEntityRegex | quote }}
           {{- end }}
+          {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled .Values.logDataFilters.tcpLogReporting.addresses }}
+          - name: LOG_TCP_LISTEN_ADDRESSES
+            value: "{{ range $i, $a := .Values.logDataFilters.tcpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
+          {{- end }}
+          {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled .Values.logDataFilters.tcpLogReporting.maxConnections }}
+          - name: LOG_TCP_MAX_CONNECTIONS
+            value: {{ .Values.logDataFilters.tcpLogReporting.maxConnections | int | quote }}
+          {{- end }}
+          {{- if and .Values.logDataFilters.udpLogReporting .Values.logDataFilters.udpLogReporting.enabled .Values.logDataFilters.udpLogReporting.addresses }}
+          - name: LOG_UDP_LISTEN_ADDRESSES
+            value: "{{ range $i, $a := .Values.logDataFilters.udpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
+          {{- end }}
+          {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled .Values.logDataFilters.httpLogReporting.addresses }}
+          - name: LOG_HTTP_LISTEN_ADDRESSES
+            value: "{{ range $i, $a := .Values.logDataFilters.httpLogReporting.addresses }}{{ if $i }},{{ end }}{{ $a.address }}{{ end }}"
+          {{- end }}
+          {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled .Values.logDataFilters.httpLogReporting.maxConnections }}
+          - name: LOG_HTTP_MAX_CONNECTIONS
+            value: {{ .Values.logDataFilters.httpLogReporting.maxConnections | int | quote }}
+          {{- end }}
+          {{- $tlsEntries := list }}
+          {{- if and .Values.logDataFilters.tcpLogReporting .Values.logDataFilters.tcpLogReporting.enabled }}
+          {{- range .Values.logDataFilters.tcpLogReporting.addresses }}
+          {{- if and .tls .tls.enabled }}
+          {{- $tlsDir := printf "/etc/nr-ebpf/tls/%s" .tls.secretName }}
+          {{- $entry := dict "protocol" "tcp" "address" .address "cert_file" (printf "%s/%s" $tlsDir (.tls.certKey | default "tls.crt")) "key_file" (printf "%s/%s" $tlsDir (.tls.keyKey | default "tls.key")) }}
+          {{- if .tls.clientCaKey }}{{- $entry = set $entry "client_ca_file" (printf "%s/%s" $tlsDir .tls.clientCaKey) }}{{- end }}
+          {{- $tlsEntries = append $tlsEntries $entry }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          {{- if and .Values.logDataFilters.httpLogReporting .Values.logDataFilters.httpLogReporting.enabled }}
+          {{- range .Values.logDataFilters.httpLogReporting.addresses }}
+          {{- if and .tls .tls.enabled }}
+          {{- $tlsDir := printf "/etc/nr-ebpf/tls/%s" .tls.secretName }}
+          {{- $entry := dict "protocol" "http" "address" .address "cert_file" (printf "%s/%s" $tlsDir (.tls.certKey | default "tls.crt")) "key_file" (printf "%s/%s" $tlsDir (.tls.keyKey | default "tls.key")) }}
+          {{- if .tls.clientCaKey }}{{- $entry = set $entry "client_ca_file" (printf "%s/%s" $tlsDir .tls.clientCaKey) }}{{- end }}
+          {{- $tlsEntries = append $tlsEntries $entry }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          {{- if $tlsEntries }}
+          - name: LOG_TLS_CONFIG
+            value: {{ $tlsEntries | toJson | quote }}
+          {{- end }}
+          {{- if .Values.logDataFilters.syslogLogReporting }}
+          - name: LOG_SYSLOG_ENABLED
+            value: "{{ .Values.logDataFilters.syslogLogReporting.enabled | default false }}"
+          {{- end }}
+          {{- if .Values.logDataFilters.journaldLogReporting }}
+          - name: LOG_JOURNALD_ENABLED
+            value: "{{ .Values.logDataFilters.journaldLogReporting.enabled | default false }}"
+          {{- end }}
           {{- end }}
 
           # DEPRECATED: The following environment variables are deprecated and kept for backward compatibility.
@@ -399,13 +466,19 @@ spec:
             readOnly: true
           - name: sys-volume
             mountPath: /sys
-            readOnly: true
+          {{- if $kernelHeaderInstallerEnabled }}
           - name: kernel-headers-volume
             mountPath: /kernel-headers
             readOnly: true
+          {{- end }}
           {{- if and .Values.customOtlpEndpointTlsCertSecret .Values.customOtlpEndpointTlsCertSecretKey }}
           - name: otlp-tls-cert
             mountPath: /etc/otlp-tls
+            readOnly: true
+          {{- end }}
+          {{- range $i, $secretName := include "nr-ebpf-agent.logTlsSecretNames" . | fromJsonArray }}
+          - name: log-tls-{{ $i }}
+            mountPath: /etc/nr-ebpf/tls/{{ $secretName }}
             readOnly: true
           {{- end }}
       dnsPolicy: ClusterFirstWithHostNet
@@ -414,10 +487,12 @@ spec:
       restartPolicy: Always
       serviceAccountName: {{ include "nr-ebpf-agent.service.name" . }}
       volumes:
+      {{- if $kernelHeaderInstallerEnabled }}
       - name: installer-script
         configMap:
           name: {{ include "nr-ebpf-agent.fullname" . }}-installer-script
           defaultMode: 0755
+      {{- end }}
       - name: host-root-volume
         hostPath:
           path: /
@@ -426,8 +501,10 @@ spec:
         hostPath:
           path: /sys
           type: Directory
+      {{- if $kernelHeaderInstallerEnabled }}
       - name: kernel-headers-volume
         emptyDir: {}
+      {{- end }}
       {{- if and .Values.customOtlpEndpointTlsCertSecret .Values.customOtlpEndpointTlsCertSecretKey }}
       - name: otlp-tls-cert
         secret:
@@ -435,6 +512,11 @@ spec:
           items:
           - key: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
             path: {{ .Values.customOtlpEndpointTlsCertSecretKey }}
+      {{- end }}
+      {{- range $i, $secretName := include "nr-ebpf-agent.logTlsSecretNames" . | fromJsonArray }}
+      - name: log-tls-{{ $i }}
+        secret:
+          secretName: {{ $secretName }}
       {{- end }}
       nodeSelector:
         {{- include "nrEbpfAgent.linuxNodeSelector" . | nindent 8 }}

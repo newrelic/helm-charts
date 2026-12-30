@@ -11,7 +11,6 @@ data:
     {{- . | nindent 4 }}
     {{- else }}
     receivers:
-      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.receivers" . | nindent 6 }}
       otlp:
         protocols:
           http:
@@ -36,7 +35,7 @@ data:
                 - action: keep
                   source_labels:
                     - __address__
-                    regex: .*:8080$
+                  regex: .*:8080$
                 {{- end }}
                 - action: replace
                   target_label: job_label
@@ -178,10 +177,9 @@ data:
                   replacement: otel-collector-deployment
       {{- end }}
 
-    processors:
-      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.processors" . | nindent 6 }}
-      {{- include "nrKubernetesOtel.custom.processors" . | nindent 6 }}
+      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.receivers" . | nindent 6 }}
 
+    processors:
       transform/promote_job_label:
         metric_statements:
           - context: datapoint
@@ -285,13 +283,13 @@ data:
           - set(resource.attributes["k8s.volume.name"], datapoint.attributes["volumename"])
           - delete_key(datapoint.attributes, "volumename")
 
-      metricstransform/k8s_cluster_info:
+      metrics_transform/k8s_cluster_info:
         transforms:
           - include: kubernetes_build_info
             action: update
             new_name: k8s.cluster.info
 
-      metricstransform/kube_pod_container_status_phase:
+      metrics_transform/kube_pod_container_status_phase:
         transforms:
           - include: 'kube_pod_container_status_waiting'
             match_type: strict
@@ -318,7 +316,7 @@ data:
                 new_label: container_phase
                 new_value: terminated
 
-      metricstransform/ldm:
+      metrics_transform/ldm:
         transforms:
           - include: .*
             match_type: regexp
@@ -328,7 +326,7 @@ data:
                 new_label: low.data.mode
                 new_value: 'false'
 
-      metricstransform/k8s_cluster_info_ldm:
+      metrics_transform/k8s_cluster_info_ldm:
         transforms:
           - include: k8s.cluster.info
             action: update
@@ -347,7 +345,7 @@ data:
             statements:
               - set(datapoint.attributes["kube_pod_container_status_last_terminated_timestamp_formatted"], FormatTime(Unix(Int(datapoint.value_double)), "%Y-%m-%dT%H:%M:%SZ"))
 
-      metricstransform/ksm:
+      metrics_transform/ksm:
         transforms:
           - include: kube_cronjob_(created|spec_suspend|status_(active|last_schedule_time))
             action: update
@@ -412,7 +410,7 @@ data:
                 value_actions:
                   - value: 'false'
                     new_value: 'true'
-          - include: kube_persistentvolume_(capacity_bytes|created|info|status_phase)
+          - include: ^kube_persistentvolume_(capacity_bytes|created|info|status_phase|claim_ref)$$
             action: update
             match_type: regexp
             operations:
@@ -498,7 +496,7 @@ data:
                     new_value: 'true'
         {{- end }}
 
-      metricstransform/apiserver:
+      metrics_transform/apiserver:
         transforms:
           - include: apiserver_storage_objects
             action: update
@@ -558,7 +556,7 @@ data:
             - metric.name == "kube_job_complete" and value_double == 0.0
 
     {{- if include "newrelic.common.openShift" . }}
-      resourcedetection/openshift:
+      resource_detection/openshift:
         detectors: ["openshift"]
         override: true
     {{- end }}
@@ -748,17 +746,19 @@ data:
         timeout: 30s
         send_batch_size : 800
 
+      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.processors" . | nindent 6 }}
+      {{- include "nrKubernetesOtel.custom.processors" . | nindent 6 }}
+
     exporters:
-      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.exporters" . | nindent 6 }}
-      {{- include "nrKubernetesOtel.custom.exporters" . | nindent 6 }}
       otlp_http/newrelic:
         endpoint: {{ include "newrelic.common.otlp_endpoint" . }}
         headers:
           api-key: ${env:NR_LICENSE_KEY}
 
-    connectors:
-      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.connectors" . | nindent 6 }}
+      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.exporters" . | nindent 6 }}
+      {{- include "nrKubernetesOtel.custom.exporters" . | nindent 6 }}
 
+    connectors:
       routing/nr_logs_pipelines:
         default_pipelines: [logs/pipeline]
         table:
@@ -796,6 +796,8 @@ data:
           - context: metric
             condition: instrumentation_scope.attributes["job_label"] == "scheduler"
             pipelines: [metrics/nr_controlplane]
+
+      {{- include "nrKubernetesOtel.deployment.configMap.extraConfig.connectors" . | nindent 6 }}
 
     {{- with include "nrKubernetesOtel.deployment.configMap.extraConfig.extensions" . }}
     extensions:
@@ -854,24 +856,24 @@ data:
             - routing/nr_metrics_pipelines
           processors:
             - memory_limiter
-            - metricstransform/kube_pod_container_status_phase
+            - metrics_transform/kube_pod_container_status_phase
             - filter/exclude_zero_value_kube_node_status_condition
             - filter/exclude_zero_value_kube_persistentvolumeclaim_status_phase
             - filter/nr_exclude_zero_value_kube_pod_container_deployment_statuses
             - transform/convert_timestamp
             {{- if include "nrKubernetesOtel.lowDataMode" . }}
-            - metricstransform/ldm
-            - metricstransform/k8s_cluster_info_ldm
-            - metricstransform/ksm
+            - metrics_transform/ldm
+            - metrics_transform/k8s_cluster_info_ldm
+            - metrics_transform/ksm
             - filter/exclude_metrics_low_data_mode
             - filter/nr_exclude_zero_value_kube_jobs
             - transform/low_data_mode_inator
             - resource/low_data_mode_inator
             {{- end }}
             {{- if include "newrelic.common.openShift" . }}
-            - resourcedetection/openshift
-            # TODO openshift resource detection already obtains some cloud provider details, revisit, resourcedetection/cloudproviders fails to obtain more attributes
-            # https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resourcedetectionprocessor/internal/openshift/documentation.md
+            - resource_detection/openshift
+            # TODO openshift resource detection already obtains some cloud provider details, revisit, resource_detection/cloudproviders fails to obtain more attributes
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resource_detectionprocessor/internal/openshift/documentation.md
             {{- end }}
             - resource/newrelic
             - groupbyattrs
@@ -886,11 +888,11 @@ data:
             - routing/nr_metrics_pipelines
           processors:
             - memory_limiter
-            - metricstransform/k8s_cluster_info
+            - metrics_transform/k8s_cluster_info
             {{- if include "nrKubernetesOtel.lowDataMode" . }}
-            - metricstransform/ldm
-            - metricstransform/k8s_cluster_info_ldm
-            - metricstransform/apiserver
+            - metrics_transform/ldm
+            - metrics_transform/k8s_cluster_info_ldm
+            - metrics_transform/apiserver
             - filter/exclude_metrics_low_data_mode
             - transform/low_data_mode_inator
             - resource/low_data_mode_inator

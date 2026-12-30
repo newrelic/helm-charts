@@ -31,6 +31,16 @@ spec:
       securityContext:
         {{- . | nindent 8 }}
       {{- end }}
+      {{- if .Values.daemonset.hostPID }}
+      hostPID: true
+      {{- end }}
+      {{- if .Values.daemonset.hostNetwork }}
+      hostNetwork: true
+      # With hostNetwork, the default ClusterFirst policy falls back to the node resolver and loses cluster DNS.
+      # ClusterFirstWithHostNet keeps it so the cadvisor/kubelet scrapes resolve kubernetes.default.svc on
+      # GKE Standard, EKS, AKS, etc. On GKE Autopilot the scrapes direct-dial the kubelet, so this has no effect.
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- end }}
       {{- with include "newrelic.common.priorityClassName" . }}
       priorityClassName: {{ . }}
       {{- end }}
@@ -63,12 +73,23 @@ spec:
               fi
 
               export NODE_MEMORY_ALLOCATABLE=$(kubectl get node $NODE_NAME -o jsonpath='{.status.allocatable.memory}' | awk '
-                /Ki$/ {printf "%.0f\n", $1 * 1024; next}
-                /Mi$/ {printf "%.0f\n", $1 * 1024^2; next}
-                /Gi$/ {printf "%.0f\n", $1 * 1024^3; next}
-                /m$/  {printf "%.0f\n", $1 / 1000; next}
-                {print $1}
+                  /Ki$/ {printf "%.0f\n", $1 * 1024; next}
+                  /Mi$/ {printf "%.0f\n", $1 * 1024^2; next}
+                  /Gi$/ {printf "%.0f\n", $1 * 1024^3; next}
+                  /Ti$/ {printf "%.0f\n", $1 * 1024^4; next}
+                  /Pi$/ {printf "%.0f\n", $1 * 1024^5; next}
+                  /Ei$/ {printf "%.0f\n", $1 * 1024^6; next}
+                  /m$/  {printf "%.0f\n", $1 * 1e-3; next}
+                  /k$/  {printf "%.0f\n", $1 * 1e3; next}
+                  /M$/  {printf "%.0f\n", $1 * 1e6; next}
+                  /G$/  {printf "%.0f\n", $1 * 1e9; next}
+                  /T$/  {printf "%.0f\n", $1 * 1e12; next}
+                  /P$/  {printf "%.0f\n", $1 * 1e15; next}
+                  /E$/  {printf "%.0f\n", $1 * 1e18; next}
+                  { printf "%.0f\n", $1}
               ')
+              # Note: printf automatically converts scientific notation for us.
+              # As a result this should cover all possible returned number formats
 
               if [[ -z "NODE_MEMORY_ALLOCATABLE" ]] || [[ "NODE_MEMORY_ALLOCATABLE" == "0" ]]; then
                 echo "Could not retrieve Memory allocatable for node $NODE_NAME"
@@ -151,7 +172,7 @@ spec:
             {{- . | toYaml | nindent 12 }}
             {{- end }}
           volumeMounts:
-            {{- if not ( include "newrelic.common.gkeAutopilot" . ) }}
+            {{- if or (not (include "newrelic.common.gkeAutopilot" .)) (and (include "newrelic.common.gkeAutopilot" .) (include "newrelic.common.gkeAutopilotAllowlist" .)) }}
             - name: host-fs
               mountPath: /hostfs
               readOnly: true
@@ -171,7 +192,7 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
       volumes:
-        {{- if not (include "newrelic.common.gkeAutopilot" .) }}
+        {{- if or (not (include "newrelic.common.gkeAutopilot" .)) (and (include "newrelic.common.gkeAutopilot" .) (include "newrelic.common.gkeAutopilotAllowlist" .)) }}
         - name: host-fs
           hostPath:
             path: /

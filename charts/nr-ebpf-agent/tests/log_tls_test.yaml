@@ -1,0 +1,125 @@
+suite: log listener tls secrets
+templates:
+  - templates/nr-ebpf-agent-daemonset.yaml
+  - templates/secrets.yaml
+release:
+  name: my-release
+  namespace: my-namespace
+
+tests:
+  - it: mounts no log TLS secret by default
+    set: &base
+      cluster: test-cluster
+      licenseKey: test-license-key
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: log-tls-0
+            secret:
+              secretName: syslog-tls
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "LOG_TLS_CONFIG")]
+
+  - it: mounts a shared secret once and builds file paths from the secret name
+    set:
+      <<: *base
+      logDataFilters:
+        tcpLogReporting:
+          enabled: true
+          addresses:
+            - address: ":6514"
+              tls: {enabled: true, secretName: syslog-tls, clientCaKey: ca.crt}
+            - address: "10.0.0.5:6515"
+              tls: {enabled: true, secretName: syslog-tls}
+            - address: ":514"
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.volumes
+          content:
+            name: log-tls-0
+            secret:
+              secretName: syslog-tls
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: log-tls-1
+            secret:
+              secretName: syslog-tls
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: log-tls-0
+            mountPath: /etc/nr-ebpf/tls/syslog-tls
+            readOnly: true
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "LOG_TLS_CONFIG")].value
+          pattern: '"cert_file":"/etc/nr-ebpf/tls/syslog-tls/tls.crt".*"client_ca_file":"/etc/nr-ebpf/tls/syslog-tls/ca.crt"|"client_ca_file":"/etc/nr-ebpf/tls/syslog-tls/ca.crt".*"cert_file":"/etc/nr-ebpf/tls/syslog-tls/tls.crt"'
+
+  - it: mounts one secret per distinct secretName across tcp and http, honoring custom key names
+    set:
+      <<: *base
+      logDataFilters:
+        tcpLogReporting:
+          enabled: true
+          addresses:
+            - address: ":6514"
+              tls: {enabled: true, secretName: syslog-tls}
+        httpLogReporting:
+          enabled: true
+          addresses:
+            - address: ":8443"
+              tls: {enabled: true, secretName: http-tls, certKey: server.crt, keyKey: server.key}
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.volumes
+          content:
+            name: log-tls-0
+            secret:
+              secretName: http-tls
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.volumes
+          content:
+            name: log-tls-1
+            secret:
+              secretName: syslog-tls
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "LOG_TLS_CONFIG")].value
+          pattern: '/etc/nr-ebpf/tls/http-tls/server.crt.*/etc/nr-ebpf/tls/http-tls/server.key|/etc/nr-ebpf/tls/http-tls/server.key.*/etc/nr-ebpf/tls/http-tls/server.crt'
+
+  - it: fails at render time when tls is enabled without secretName
+    set:
+      <<: *base
+      logDataFilters:
+        tcpLogReporting:
+          enabled: true
+          addresses:
+            - address: ":6514"
+              tls: {enabled: true}
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        failedTemplate:
+          errorPattern: 'has tls.enabled=true but no tls.secretName'
+
+  - it: ignores tls blocks of a protocol that is not enabled
+    set:
+      <<: *base
+      logDataFilters:
+        httpLogReporting:
+          enabled: false
+          addresses:
+            - address: ":8443"
+              tls: {enabled: true}
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "LOG_TLS_CONFIG")]

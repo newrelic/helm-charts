@@ -7,7 +7,7 @@ metadata:
   labels:
     {{- include "newrelic.common.labels" . | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.autoscaling.minReplicas | default 1 }}
   minReadySeconds: 5
   selector:
     matchLabels:
@@ -25,9 +25,25 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "newrelic.common.serviceAccount.name" . }}
+      {{- if .Values.fedLogsWal.enabled }}
+      # Federated Logs WAL: give the iceberg exporter room to drain the WAL to S3 on SIGTERM
+      # before Kubernetes SIGKILLs the pod. Must exceed the worst-case drain time.
+      terminationGracePeriodSeconds: 120
+      {{- end }}
+      {{- if .Values.fedLogsWal.enabled }}
+      # Federated Logs WAL: the per-pod ephemeral EBS volume is provisioned root-owned, but the
+      # gateway container runs as a non-root user. Set fsGroup so the kubelet group-owns the
+      # /var/wal volume to this GID and adds it to the container's supplementary groups, letting
+      # the non-root process write the WAL. Merged on top of any user-provided podSecurityContext.
+      {{- $walPodSecurityContext := include "nrKubernetesOtel.deployment.securityContext.pod" . | fromYaml }}
+      {{- $_ := set $walPodSecurityContext "fsGroup" (.Values.fedLogsWal.fsGroup | default 1000) }}
+      securityContext:
+        {{- toYaml $walPodSecurityContext | nindent 8 }}
+      {{- else }}
       {{- with include "nrKubernetesOtel.deployment.securityContext.pod" . }}
       securityContext:
         {{- . | nindent 8 }}
+      {{- end }}
       {{- end }}
       {{- with include "newrelic.common.priorityClassName" . }}
       priorityClassName: {{ . }}
@@ -44,7 +60,8 @@ spec:
           {{- end }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["./pipeline-control-gateway", "--config", "/config/deployment-config.yaml"]
+          command: ["/pipeline-control-gateway"]
+          args: ["--config", "/config/deployment-config.yaml"]
           resources:
             {{- toYaml .Values.deployment.resources | nindent 12 }}
           {{- with .Values.deployment.envsFrom }}
@@ -98,7 +115,7 @@ spec:
               containerPort: {{ .Values.ports.otlpGrpc }}
               protocol: TCP
             - name: nr-http
-              containerPort: {{ .Values.ports.nrHttp }}
+              containerPort: {{ .Values.ports.nrHttpTarget }}
               protocol: TCP
             - name: health-http
               containerPort: {{ .Values.ports.healthHttp }}
@@ -125,6 +142,12 @@ spec:
           volumeMounts:
             - name: deployment-config
               mountPath: /config
+            {{- if .Values.fedLogsWal.enabled }}
+            # Federated Logs WAL scratch disk (per-pod ephemeral EBS). Path equals the iceberg
+            # exporter's wal.dir (both fixed at /var/wal).
+            - name: wal-data
+              mountPath: /var/wal
+            {{- end }}
         {{- if and .Values.deployment.customConfigMap .Values.configWatcher.enabled }}
         {{- include "nrKubernetesOtel.configWatcher.container" (dict "customConfigMap" .Values.deployment.customConfigMap "root" .) | nindent 8 }}
         {{- end }}
@@ -137,6 +160,20 @@ spec:
           configMap:
             name: {{ include "nrKubernetesOtel.deployment.fullname" . }}-config
           {{- end }}
+        {{- if .Values.fedLogsWal.enabled }}
+        # Federated Logs WAL: per-pod ephemeral EBS volume, created and deleted with the pod.
+        # Uses `ephemeral.volumeClaimTemplate` so each replica gets its own single-attached
+        # disk on the plain Deployment — no StatefulSet, no standalone PVC, no Multi-Attach.
+        - name: wal-data
+          ephemeral:
+            volumeClaimTemplate:
+              spec:
+                accessModes: ["ReadWriteOnce"]
+                storageClassName: gp3-pcg-wal
+                resources:
+                  requests:
+                    storage: {{ .Values.fedLogsWal.size | default "10Gi" }}
+        {{- end }}
       {{- with include "nrKubernetesOtel.deployment.nodeSelector" . }}
       nodeSelector:
         {{- . | nindent 8 }}
