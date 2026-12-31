@@ -45,27 +45,75 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].command[2]
           value: /fluent-bit/etc/fluent-bit.yaml
-  - it: native includes the customer files and mounts them in the configmap
+  - it: native has the default pipeline and no includes
     template: templates/configmap.yaml
     set:
       fluentBit.config.format: native
-      fluentBit.config.native.files:
-        extra.yaml: |
-          pipeline: {}
     asserts:
       - matchRegex:
           path: data["fluent-bit.yaml"]
-          pattern: "includes:\\n- extra.yaml"
-      - isNotNull:
-          path: data["extra.yaml"]
-  - it: native without files has no includes
-    template: templates/configmap.yaml
-    set:
-      fluentBit.config.format: native
-    asserts:
+          pattern: "name: tail"
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "name: kubernetes"
       - notMatchRegex:
           path: data["fluent-bit.yaml"]
           pattern: "includes:"
+  - it: native extraInputs, extraFilters and extraOutputs are appended
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.config.native.extraInputs:
+        - name: dummy
+          tag: extra
+      fluentBit.config.native.extraFilters:
+        - name: grep
+          match: "*"
+          exclude: log lvl=debug*
+      fluentBit.config.native.extraOutputs:
+        - name: "null"
+          match: "*"
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "tag: extra"
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "name: grep"
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "name: \"null\"|name: 'null'|name: null"
+  - it: native inputs can be replaced
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.config.native.inputs:
+        - name: dummy
+          alias: my-input
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "alias: my-input"
+      - notMatchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "name: tail"
+  - it: native parsers and multiline parsers become YAML sections
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.config.native.parsers:
+        - name: my_json
+          format: json
+      fluentBit.config.native.multilineParsers:
+        - name: my_multiline
+          type: regex
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "parsers:\n- format: json"
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "multiline_parsers:"
   - it: native service keys can be overridden
     template: templates/configmap.yaml
     set:
@@ -75,6 +123,15 @@ tests:
       - matchRegex:
           path: data["fluent-bit.yaml"]
           pattern: "flush: 5"
+  - it: classic keys are not used in native mode
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.config.inputs: "[INPUT]\n    Name classic_marker"
+    asserts:
+      - notMatchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "classic_marker"
   - it: native lowDataMode uses the allowlist and nest filters
     template: templates/configmap.yaml
     set:
@@ -111,6 +168,14 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "classic config and is ignored in native mode"
+  - it: fails when native extra config is set but the format is legacy
+    template: templates/daemonset.yaml
+    set:
+      fluentBit.config.native.extraFilters:
+        - name: grep
+    asserts:
+      - failedTemplate:
+          errorPattern: "format is 'legacy'"
   - it: fails when native is used with Windows
     template: templates/daemonset.yaml
     set:

@@ -9,10 +9,6 @@ data:
 {{- if eq (include "newrelic-logging.config.format" .) "native" }}
   fluent-bit.yaml: |
     {{- include "newrelic-logging.native.config" . | nindent 4 }}
-  {{- range $name, $content := (.Values.fluentBit.config.native.files | default dict) }}
-  {{ $name }}: |
-    {{- $content | nindent 4 }}
-  {{- end }}
 {{- else }}
   fluent-bit.conf: |
     {{- if .Values.fluentBit.config.service }}

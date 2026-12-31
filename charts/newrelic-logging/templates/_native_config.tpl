@@ -14,10 +14,11 @@ Returns the config format ("legacy" or "native"). Fails on any other value.
 {{- end -}}
 
 {{/*
-Fails when native mode cannot be used: unsupported plugin image, Windows enabled, or
-legacy-only values that would be silently dropped.
+Fails when the chosen format cannot be used: native with an unsupported image or Windows, classic extra
+values that native would drop, or native extra values that legacy would drop.
 */}}
 {{- define "newrelic-logging.native.validate" -}}
+{{- $native := (.Values.fluentBit.config.native | default dict) -}}
 {{- if eq (include "newrelic-logging.config.format" .) "native" -}}
   {{- if .Values.enableWindows -}}
     {{- fail "fluentBit.config.format 'native' is not supported on Windows yet. Set enableWindows to false or use 'legacy'." -}}
@@ -31,80 +32,39 @@ legacy-only values that would be silently dropped.
   {{- end -}}
   {{- range $key := (list "extraInputs" "extraFilters" "extraOutputs" "parsers") -}}
     {{- if (get $.Values.fluentBit.config $key) -}}
-      {{- fail (printf "fluentBit.config.%s is classic config and is ignored in native mode. Move it to fluentBit.config.native.files or remove it." $key) -}}
+      {{- fail (printf "fluentBit.config.%s is classic config and is ignored in native mode. Set fluentBit.config.native.%s instead." $key $key) -}}
+    {{- end -}}
+  {{- end -}}
+{{- else -}}
+  {{- range $key := (list "extraInputs" "extraFilters" "extraOutputs" "parsers" "multilineParsers") -}}
+    {{- if (get $native $key) -}}
+      {{- fail (printf "fluentBit.config.native.%s is set but fluentBit.config.format is 'legacy', so it would be ignored. Set format to 'native' or remove it." $key) -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Root fluent-bit.yaml: includes the customer files and holds the default pipeline.
+fluent-bit.yaml for native mode. Mirrors the classic file: service, inputs, filters, outputs, then the
+extra* lists and the Fluent Bit metrics pipeline, and the parsers sections.
 */}}
 {{- define "newrelic-logging.native.config" -}}
 {{- $native := (.Values.fluentBit.config.native | default dict) -}}
-{{- $lowData := (include "newrelic-logging.lowDataMode" .) -}}
-{{- $service := dict
-      "flush" 1
-      "log_level" "${LOG_LEVEL}"
-      "daemon" "off"
-      "http_server" "on"
-      "http_listen" "::"
-      "http_port" 2020
-      "health_check" "on" -}}
-{{- $service = mustMergeOverwrite $service (get $native "service" | default dict) -}}
-
-{{- $inputs := list (dict
-      "name" "tail"
-      "alias" "pod-logs-tailer"
-      "tag" "kube.*"
-      "path" "${PATH}"
-      "multiline.parser" "${LOG_PARSER}"
-      "db" "${FB_DB}"
-      "mem_buf_limit" "7MB"
-      "skip_long_lines" "on"
-      "refresh_interval" 10) -}}
-
-{{- $k8s := dict
-      "name" "kubernetes"
-      "alias" "kubernetes-enricher"
-      "match" "kube.*"
-      "kube_url" "https://kubernetes.default.svc.cluster.local:443"
-      "buffer_size" "${K8S_BUFFER_SIZE}"
-      "k8s-logging.exclude" "${K8S_LOGGING_EXCLUDE}" -}}
-{{- $filters := list -}}
-{{- if $lowData -}}
-  {{- $k8s = merge $k8s (dict "labels" "off" "annotations" "off") -}}
-  {{- $filters = list $k8s
-        (dict "name" "nest" "match" "*" "alias" "kubernetes-attribute-lifter"
-              "operation" "lift" "nested_under" "kubernetes")
-        (dict "name" "record_modifier" "match" "*" "alias" "node-attributes-enricher-filter"
-              "record" "cluster_name ${CLUSTER_NAME}"
-              "allowlist_key" (list "container_name" "namespace_name" "pod_name" "stream" "message" "log")) -}}
-{{- else -}}
-  {{- $filters = list $k8s
-        (dict "name" "record_modifier" "match" "*" "alias" "node-attributes-enricher"
-              "record" "cluster_name ${CLUSTER_NAME}") -}}
+{{- $filters := (get $native "filters" | default list) -}}
+{{- if and (include "newrelic-logging.lowDataMode" .) (get $native "lowDataModeFilters") -}}
+  {{- $filters = get $native "lowDataModeFilters" -}}
 {{- end -}}
-
-{{- $outputs := list (dict
-      "name" "newrelic"
-      "match" "*"
-      "alias" "newrelic-logs-forwarder"
-      "licensekey" "${LICENSE_KEY}"
-      "endpoint" "${ENDPOINT}"
-      "lowdatamode" "${LOW_DATA_MODE}"
-      "sendmetrics" "${SEND_OUTPUT_PLUGIN_METRICS}"
-      "retry_limit" "${RETRY_LIMIT}") -}}
-
 {{- $metrics := (include "newrelic-logging.native.monitoring" . | fromYaml) -}}
-{{- $inputs = concat $inputs (get $metrics "inputs" | default list) -}}
-{{- $filters = concat $filters (get $metrics "filters" | default list) -}}
-{{- $outputs = concat $outputs (get $metrics "outputs" | default list) -}}
-
-{{- $root := dict "service" $service "pipeline" (dict "inputs" $inputs "filters" $filters "outputs" $outputs) -}}
-{{- $files := (get $native "files" | default dict) -}}
-{{- if $files -}}
-  {{- $root = merge $root (dict "includes" (keys $files | sortAlpha)) -}}
+{{- $pipeline := dict
+      "inputs" (concat (get $native "inputs" | default list) (get $native "extraInputs" | default list) (get $metrics "inputs" | default list))
+      "filters" (concat $filters (get $native "extraFilters" | default list) (get $metrics "filters" | default list))
+      "outputs" (concat (get $native "outputs" | default list) (get $native "extraOutputs" | default list) (get $metrics "outputs" | default list)) -}}
+{{- $root := dict "service" (get $native "service" | default dict) "pipeline" $pipeline -}}
+{{- if get $native "parsers" -}}
+  {{- $_ := set $root "parsers" (get $native "parsers") -}}
+{{- end -}}
+{{- if get $native "multilineParsers" -}}
+  {{- $_ := set $root "multiline_parsers" (get $native "multilineParsers") -}}
 {{- end -}}
 {{- toYaml $root -}}
 {{- end -}}
