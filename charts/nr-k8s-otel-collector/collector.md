@@ -716,11 +716,8 @@ processors:
 
   filter/keep_only_generated_metrics:
     metrics:
-      include:
-        match_type: strict
-        metric_names:
-          - node.cpu.usage.percentage
-          - node.memory.usage.percentage
+      metric:
+        - 'not (name == "node.cpu.usage.percentage" or name == "node.memory.usage.percentage")'
 
   # Remove type attribute from paging operations
   attributes/exclude_system_paging:
