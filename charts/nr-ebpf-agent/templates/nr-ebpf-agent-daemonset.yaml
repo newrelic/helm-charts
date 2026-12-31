@@ -1,3 +1,4 @@
+{{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
 ---
 {{- if or (and .Values.customOtlpEndpointTlsCertSecret (not .Values.customOtlpEndpointTlsCertSecretKey)) (and (not .Values.customOtlpEndpointTlsCertSecret) .Values.customOtlpEndpointTlsCertSecretKey) }}
   {{- fail "Both customOtlpEndpointTlsCertSecret and customOtlpEndpointTlsCertSecretKey must be provided together." }}
@@ -73,7 +74,15 @@ spec:
         image: {{ include "nr-ebpf-agent.ebpfAgent.image" . }}
         imagePullPolicy: {{ include "nr-ebpf-agent.ebpfAgent.imagePullPolicy" . }}
         resources: {{ .Values.ebpfAgent.resources | toYaml | nindent 10 }}
+        {{- /* ebpfAgent.env minus the keys the chart manages; those are dropped and reported in NOTES.txt. */}}
+        {{- $agentEnv := dict }}
+        {{- include "nr-ebpf-agent.protected.userMap" (dict "context" . "path" "ebpfAgent.env" "into" $agentEnv) }}
+        ports:
+            - name: http
+              containerPort: 9445
+              protocol: TCP
         env:
+          {{- /* Adding a chart-managed variable? Protect it in "nr-ebpf-agent.protectedValues" (_protected.tpl). */}}
           - name: PL_HOST_PATH
             value: "/host"
           - name: PL_STIRLING_SOURCES
@@ -91,25 +100,7 @@ spec:
           - name: NEW_RELIC_LICENSE_KEY
             valueFrom:
               secretKeyRef:
-                {{- if (include "newrelic.common.license._licenseKey" .) }}
-                key: NEW_RELIC_LICENSE_KEY
-                name: nr-ebpf-agent-secrets
-                {{- else }}
-                key: {{ include "newrelic.common.license._customSecretKey" . }}
-                name: {{ include "newrelic.common.license._customSecretName" . }}
-                {{- end }}
-          {{- if or .Values.namespaceLicenseKeys .Values.customSecretNamespaceLicenseKeys }}
-          - name: NAMESPACE_LICENSE_KEY_MAP
-            valueFrom:
-              secretKeyRef:
-                {{- if .Values.namespaceLicenseKeys }}
-                key: NAMESPACE_LICENSE_KEY_MAP
-                name: nr-ebpf-agent-secrets
-                {{- else }}
-                key: NAMESPACE_LICENSE_KEY_MAP
-                name: {{ .Values.customSecretNamespaceLicenseKeys }}
-                {{- end }}
-          {{- end }}
+                {{- include "nr-ebpf-agent.licenseKeySecretRef" . | nindent 16 }}
 
           {{- if .Values.tableStoreDataLimitMB }}
           - name: TABLE_STORE_DATA_LIMIT_MB
@@ -131,10 +122,51 @@ spec:
             valueFrom:
               fieldRef:
                 fieldPath: status.hostIP
+          {{- /* ebpfAgent.env may replace OTLP_ENDPOINT and TLS_ENABLED; it's rendered at the end. */}}
+          {{- if not (hasKey $agentEnv "OTLP_ENDPOINT") }}
           - name: OTLP_ENDPOINT
-            value: {{ if .Values.customOtlpEndpoint }}{{ .Values.customOtlpEndpoint }}{{ else }}{{ include "newrelic.common.otlp_endpoint" . | trimPrefix "https://" }}:443{{ end }}
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: "127.0.0.1:{{ .Values.nrdotCollector.otlpReceiver.grpcPort }}"
+            {{- else }}
+            value: {{ include "newrelic.common.otlp_endpoint" . | trimPrefix "https://" }}:443
+            {{- end }}
+          {{- end }}
+          {{- /* Explicit metadataEndpoint wins; otherwise derive from region (covers US/EU/JP/GOV).
+               Skipped when customOtlpEndpoint is set and no explicit metadataEndpoint is provided
+               -- the agent falls back to its US default; use metadataEndpoint to override. */}}
+          {{- if not (hasKey $agentEnv "METADATA_ENDPOINT") }}
+          {{- if .Values.metadataEndpoint }}
+          - name: METADATA_ENDPOINT
+            value: "{{ .Values.metadataEndpoint }}"
+          {{- else if not .Values.customOtlpEndpoint }}
+          - name: METADATA_ENDPOINT
+            value: {{ include "newrelic.common.otlp_endpoint" . | trimPrefix "https://" }}:443
+          {{- end }}
+          {{- end }}
+          {{- if .Values.metadataTlsCertPath }}
+          - name: METADATA_TLS_CERT_PATH
+            value: "{{ .Values.metadataTlsCertPath }}"
+          {{- end }}
+          {{- if or .Values.namespaceLicenseKeys .Values.customSecretNamespaceLicenseKeys }}
+          - name: NAMESPACE_LICENSE_KEY_MAP
+            valueFrom:
+              secretKeyRef:
+                {{- if .Values.namespaceLicenseKeys }}
+                name: nr-ebpf-agent-secrets
+                key: NAMESPACE_LICENSE_KEY_MAP
+                {{- else }}
+                name: {{ .Values.customSecretNamespaceLicenseKeys }}
+                key: NAMESPACE_LICENSE_KEY_MAP
+                {{- end }}
+          {{- end }}
+          {{- if not (hasKey $agentEnv "TLS_ENABLED") }}
           - name: TLS_ENABLED
+            {{- if include "nr-ebpf-agent.nrdotCollector.enabled" . }}
+            value: "false"
+            {{- else }}
             value: '{{ if or (kindIs "invalid" .Values.customOtlpEndpointTlsEnabled) (eq (toString .Values.customOtlpEndpointTlsEnabled) "") }}true{{ else }}{{ .Values.customOtlpEndpointTlsEnabled }}{{ end }}'
+            {{- end }}
+          {{- end }}
         {{- if and .Values.customOtlpEndpointTlsCertSecret .Values.customOtlpEndpointTlsCertSecretKey }}
           - name: TLS_CERT_PATH
             value: "/etc/otlp-tls/{{ .Values.customOtlpEndpointTlsCertSecretKey }}"
@@ -176,6 +208,8 @@ spec:
           {{- else }}
             value: "auto"
           {{- end }}
+          - name: REPORT_HOST_WIDE_NETWORK_METRICS
+            value: "{{ .Values.reportHostWideNetworkMetrics }}"
           - name: REPORT_LOGS
           {{- if hasKey .Values "reportLogs" }}
             value: "{{ .Values.reportLogs }}"
@@ -212,6 +246,18 @@ spec:
           - name: PROTOCOLS_WEBSOCKET_INCLUDE_CLIENT_REMOTE_PORT
             value: "{{ .Values.protocols.websocket.includeClientRemotePort }}"
           {{- end }}
+          - name: REPORT_INFRA
+            value: "{{ include "nr-ebpf-agent.reportInfra" . }}"
+          - name: LOW_DATA_MODE
+            value: "{{ if include "nr-ebpf-agent.lowDataMode" . }}true{{ else }}false{{ end }}"
+          - name: PROCESS_STATS_LDM_INTERVAL_SECONDS
+            value: "{{ .Values.processStats.lowDataModeIntervalSeconds | default 60 }}"
+          - name: ENTITY_ENDPOINT_ENABLED
+            value: "{{ if ne (.Values.entityEndpointEnabled | toString) "" }}{{ .Values.entityEndpointEnabled }}{{ else }}{{ if .Values.profiler.enabled }}true{{ else }}false{{ end }}{{ end }}"
+          - name: DT_PROPAGATION
+            value: "{{ .Values.dtPropagation | default "all" }}"
+          - name: INCLUDE_PORT_IN_SERVER_ENTITY_IDENTIFICATION
+            value: "{{ .Values.includePortInServerEntityIdentification | default true }}"
 
           {{- if or .Values.otlpProxy.host .Values.otlpProxy.url }}
           {{- if .Values.otlpProxy.host }}
@@ -247,6 +293,29 @@ spec:
           {{- end }}
           {{- end }}
 
+          {{- if or ((.Values.metadataProxy).host) ((.Values.metadataProxy).url) }}
+          {{- if (.Values.metadataProxy).host }}
+          - name: METADATA_PROXY_HOST
+            value: "{{ .Values.metadataProxy.host }}"
+          - name: METADATA_PROXY_PORT
+            value: "{{ .Values.metadataProxy.port }}"
+          - name: METADATA_PROXY_SCHEME
+            value: "{{ .Values.metadataProxy.scheme | default "http" }}"
+          {{- end }}
+          {{- if (.Values.metadataProxy).url }}
+          - name: METADATA_PROXY_URL
+            value: "{{ .Values.metadataProxy.url }}"
+          {{- end }}
+          {{- if (.Values.metadataProxy).user }}
+          - name: METADATA_PROXY_USER
+            value: "{{ .Values.metadataProxy.user }}"
+          {{- if (.Values.metadataProxy).password }}
+          - name: METADATA_PROXY_PASS
+            value: "{{ .Values.metadataProxy.password }}"
+          {{- end }}
+          {{- end }}
+          {{- end }}
+
           # ALL Data filtering configuration
           {{- if .Values.allDataFilters }}
           - name: DROP_ALL_DATA_FOR_NEW_RELIC
@@ -271,9 +340,17 @@ spec:
           {{- if .Values.apmDataFilters }}
           - name: DROP_APM_DATA_FOR_APM_AGENT_ENABLED_ENTITY
             value: "{{ if hasKey .Values.apmDataFilters "dropEapmForApmEnabledEntity" }}{{ .Values.apmDataFilters.dropEapmForApmEnabledEntity }}{{ else if hasKey .Values.apmDataFilters "apmAgentEnabledEntity" }}{{ .Values.apmDataFilters.apmAgentEnabledEntity }}{{ else }}true{{ end }}"
+          - name: DROP_APM_DATA_FOR_NAMESPACES
+            value: "{{ .Values.apmDataFilters.dropNamespaces | join "," }}"
+          - name: KEEP_APM_DATA_FOR_NAMESPACES
+            value: "{{ .Values.apmDataFilters.keepNamespaces | join "," }}"
           {{- if .Values.apmDataFilters.dropPodLabels }}
           - name: DROP_APM_DATA_FOR_POD_LABELS
             value: "{{ range $key, $value := .Values.apmDataFilters.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.apmDataFilters.keepPodLabels }}
+          - name: KEEP_APM_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.apmDataFilters.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
           {{- end }}
           - name: DROP_APM_DATA_FOR_ENTITY_NAME
             value: "{{ .Values.apmDataFilters.dropEntityName | join "," }}"
@@ -285,14 +362,62 @@ spec:
 
           # Network metrics data filtering configuration
           {{- if .Values.networkMetricsDataFilter }}
+          - name: DROP_NETWORK_METRICS_DATA_FOR_NAMESPACES
+            value: "{{ .Values.networkMetricsDataFilter.dropNamespaces | join "," }}"
+          - name: KEEP_NETWORK_METRICS_DATA_FOR_NAMESPACES
+            value: "{{ .Values.networkMetricsDataFilter.keepNamespaces | join "," }}"
           {{- if .Values.networkMetricsDataFilter.dropPodLabels }}
           - name: DROP_NETWORK_METRICS_DATA_FOR_POD_LABELS
             value: "{{ range $key, $value := .Values.networkMetricsDataFilter.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.networkMetricsDataFilter.keepPodLabels }}
+          - name: KEEP_NETWORK_METRICS_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.networkMetricsDataFilter.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
           {{- end }}
           - name: DROP_NETWORK_METRICS_DATA_FOR_ENTITY_NAME
             value: "{{ .Values.networkMetricsDataFilter.dropEntityName | join "," }}"
           - name: KEEP_NETWORK_METRICS_DATA_FOR_ENTITY_NAME
             value: "{{ .Values.networkMetricsDataFilter.keepEntityName | join "," }}"
+          {{- end }}
+
+          # Infra data filtering configuration
+          {{- if .Values.infraDataFilter }}
+          - name: DROP_INFRA_DATA_FOR_NAMESPACES
+            value: "{{ .Values.infraDataFilter.dropNamespaces | join "," }}"
+          - name: KEEP_INFRA_DATA_FOR_NAMESPACES
+            value: "{{ .Values.infraDataFilter.keepNamespaces | join "," }}"
+          {{- if .Values.infraDataFilter.dropPodLabels }}
+          - name: DROP_INFRA_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.infraDataFilter.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.infraDataFilter.keepPodLabels }}
+          - name: KEEP_INFRA_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.infraDataFilter.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          - name: DROP_INFRA_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.infraDataFilter.dropEntityName | join "," }}"
+          - name: KEEP_INFRA_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.infraDataFilter.keepEntityName | join "," }}"
+          {{- end }}
+
+          # Profiler data filtering configuration
+          {{- if .Values.profilerDataFilter }}
+          - name: DROP_PROFILER_DATA_FOR_NAMESPACES
+            value: "{{ .Values.profilerDataFilter.dropNamespaces | join "," }}"
+          - name: KEEP_PROFILER_DATA_FOR_NAMESPACES
+            value: "{{ .Values.profilerDataFilter.keepNamespaces | join "," }}"
+          {{- if .Values.profilerDataFilter.dropPodLabels }}
+          - name: DROP_PROFILER_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.profilerDataFilter.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.profilerDataFilter.keepPodLabels }}
+          - name: KEEP_PROFILER_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.profilerDataFilter.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          - name: DROP_PROFILER_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.profilerDataFilter.dropEntityName | join "," }}"
+          - name: KEEP_PROFILER_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.profilerDataFilter.keepEntityName | join "," }}"
           {{- end }}
 
           # Log data filtering configuration
@@ -384,6 +509,11 @@ spec:
             value: {{ .Values.dropDataServiceNameRegex }}
           - name: ALLOW_SERVICE_NAME_REGEX
             value: {{ .Values.allowServiceNameRegex }}
+          {{- /* toJson: values-file numbers are float64, which `quote` alone renders as 1e+06. */}}
+          {{- range $name, $value := $agentEnv }}
+          - name: {{ $name }}
+            value: {{ ternary $value (toJson $value) (kindIs "string" $value) | quote }}
+          {{- end }}
         securityContext:
           privileged: true
         volumeMounts:
@@ -444,10 +574,8 @@ spec:
         secret:
           secretName: {{ $secretName }}
       {{- end }}
-      {{- with include "newrelic.common.nodeSelector" . }}
       nodeSelector:
-        {{- . | nindent 8 -}}
-      {{- end }}
+        {{- include "nrEbpfAgent.linuxNodeSelector" . | nindent 8 }}
       {{- with include "nrEbpfAgent.ebpfAgent.affinity" . }}
       affinity:
         {{- . | nindent 8 }}

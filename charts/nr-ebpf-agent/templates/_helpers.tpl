@@ -1,4 +1,18 @@
 {{/*
+Node selector for the eBPF workloads (agent DaemonSet + nrdot collectors + bundled KSM).
+Always pins `kubernetes.io/os: linux`: the eBPF agent requires a Linux kernel and the
+collector/KSM images are linux-only, so this keeps them off Windows nodes on mixed
+clusters (an otherwise-untargeted privileged DaemonSet would crashloop there). Any
+user/global nodeSelector is merged on top; `kubernetes.io/os` stays `linux`.
+*/}}
+{{- define "nrEbpfAgent.linuxNodeSelector" -}}
+{{- $sel := dict "kubernetes.io/os" "linux" -}}
+{{- $user := fromYaml (include "newrelic.common.nodeSelector" .) -}}
+{{- if $user -}}{{- $sel = merge $sel $user -}}{{- end -}}
+{{- toYaml $sel -}}
+{{- end -}}
+
+{{/*
 Expand the name of the chart.
 */}}
 {{- define "nr-ebpf-agent.name" -}}
@@ -54,13 +68,6 @@ Return the cluster name
 
 
 
-
-{{/*
-Create otel collector receiver endpoint
-*/}}
-{{- define "nr-otel-collector-receiver.endpoint" -}}
-{{- printf "dns:///%s.%s.svc.%s:%v" (include "otel-collector.service.name" .) .Release.Namespace .Values.kubernetesClusterDomain .Values.otelCollector.receiverPort }}
-{{- end }}
 
 {{/*
 Validates that user-provided tags don't contain "agent-" prefix for chart version >= 0.4.0
@@ -189,15 +196,6 @@ Validate the user inputted value when sampling by error rate.
 {{- end -}}
 {{- end -}}
 
-{{/*
-Validate that receiverPort is not less than 1024 (privileged port range).
-*/}}
-{{- define "validate.receiverPort" -}}
-{{- $port := .Values.otelCollector.receiverPort | int -}}
-{{- if lt $port 1025 -}}
-{{- fail (printf "Error: receiverPort must be > 1024 (got %d). Ports below 1024 are privileged ports and should not be used." $port) -}}
-{{- end -}}
-{{- end -}}
 
 {{/*
 Return the log level.
@@ -316,6 +314,47 @@ Precedence: chart-level (ebpfAgent.image.pullPolicy) > global (global.images.pul
   {{- "IfNotPresent" -}}
 {{- end }}
 {{- end }}
+
+{{/*
+Return the profiler image name.
+Precedence: chart-level (profiler.image.registry) > global (global.images.registry) > default (docker.io)
+*/}}
+{{- define "nr-ebpf-agent.profiler.image" -}}
+{{- $registry := .Values.profiler.image.registry -}}
+{{- if not $registry -}}
+  {{- if and .Values.global .Values.global.images .Values.global.images.registry -}}
+    {{- $registry = .Values.global.images.registry -}}
+  {{- else -}}
+    {{- $registry = "docker.io" -}}
+  {{- end -}}
+{{- end -}}
+{{- printf "%s/%s:%s" $registry .Values.profiler.image.repository .Values.profiler.image.tag -}}
+{{- end }}
+
+{{/*
+Return the imagePullPolicy for the profiler container.
+Precedence: chart-level (profiler.image.pullPolicy) > global (global.images.pullPolicy) > default (IfNotPresent)
+*/}}
+{{- define "nr-ebpf-agent.profiler.imagePullPolicy" -}}
+{{- if .Values.profiler.image.pullPolicy }}
+  {{- .Values.profiler.image.pullPolicy -}}
+{{- else if and .Values.global (hasKey .Values.global "images") (hasKey .Values.global.images "pullPolicy") .Values.global.images.pullPolicy }}
+  {{- .Values.global.images.pullPolicy -}}
+{{- else }}
+  {{- "IfNotPresent" -}}
+{{- end }}
+{{- end }}
+
+{{/*
+The profiler exports OTLP profiles to the per-node nrdot collector's receiver through its
+Service, so it needs that collector with nrdotCollector.otlpReceiver enabled.
+*/}}
+{{- define "nr-ebpf-agent.profiler.validate" -}}
+{{- $otlp := .Values.nrdotCollector.otlpReceiver | default dict -}}
+{{- if not (and (include "nr-ebpf-agent.nrdotCollector.enabled" .) $otlp.enabled) -}}
+  {{- fail "profiler.enabled needs the per-node nrdot collector (infra.enabled or nrdotCollector.enabled) with nrdotCollector.otlpReceiver.enabled: the profiler exports its OTLP there." -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 Render imagePullSecrets

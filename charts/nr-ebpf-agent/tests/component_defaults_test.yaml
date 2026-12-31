@@ -1,0 +1,48 @@
+suite: component defaults (components/*.yaml) are merged under user values
+templates:
+  - templates/nr-ebpf-agent-daemonset.yaml
+  - templates/nr-ebpf-agent-nrdot-pernode-service.yaml
+  - templates/secrets.yaml
+release:
+  name: my-release
+  namespace: my-namespace
+
+tests:
+  - it: applies component defaults when the user sets nothing for the component
+    set:
+      cluster: test-cluster
+      licenseKey: test-license-key
+      infra: {enabled: true}
+    asserts:
+      - template: templates/nr-ebpf-agent-nrdot-pernode-service.yaml
+        hasDocuments:
+          count: 1
+
+  # sprig merge/mergeOverwrite would treat false as empty and put the default (true) back.
+  - it: lets a user false override a default of true
+    set:
+      cluster: test-cluster
+      licenseKey: test-license-key
+      infra: {enabled: true}
+      nrdotCollector: {otlpReceiver: {enabled: false}}
+      allDataFilters: {dropNewRelicBundle: false}
+    asserts:
+      - template: templates/nr-ebpf-agent-nrdot-pernode-service.yaml
+        hasDocuments:
+          count: 0
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DROP_ALL_DATA_FOR_NEW_RELIC, value: "false"}
+
+  - it: lets a user empty list override a non-empty default
+    set:
+      cluster: test-cluster
+      licenseKey: test-license-key
+      allDataFilters: {dropNamespaces: []}
+    asserts:
+      - template: templates/nr-ebpf-agent-daemonset.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DROP_ALL_DATA_FOR_NAMESPACES, value: ""}
+

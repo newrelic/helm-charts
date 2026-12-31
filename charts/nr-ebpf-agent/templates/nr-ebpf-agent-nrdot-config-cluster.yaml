@@ -1,0 +1,454 @@
+{{- include "nr-ebpf-agent.loadComponentDefaults" . -}}
+{{- if (include "nr-ebpf-agent.nrdotCollector.enabled" .) }}
+{{- $nsKeys := keys .Values.namespaceLicenseKeys | sortAlpha }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nr-ebpf-agent.nrdot.configName.cluster" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "newrelic.common.labels" . | nindent 4 }}
+data:
+  cluster.yaml: |
+    receivers:
+      prometheus/ksm:
+        config:
+          scrape_configs:
+            - job_name: kube-state-metrics
+              scrape_interval: {{ .Values.nrdotCollector.collectionInterval }}
+              kubernetes_sd_configs: [{role: pod}]
+              relabel_configs:
+                {{- include "nr-ebpf-agent.ksm.relabelKeep" . | trim | nindent 16 }}
+              {{- if include "nr-ebpf-agent.lowDataMode" . }}
+              metric_relabel_configs:
+                # LDM KSM keep-list: 88 kube_* metrics sourced from canonical
+                # nr-k8s-otel-collector/docs/metrics-lowDataMode.md. These drive
+                # entity synthesis (deployment/pod/replicaset/node/namespace/pv/hpa/
+                # job/cronjob/service/statefulset/daemonset entities) + all K8s UI
+                # charts (limits/requests/utilization/status/restarts).
+                # When lowDataMode=false, this filter is removed and full kube_* flows.
+                #
+                # Verified against locally cloned repos: kubernetes-cluster-explorer/,
+                # container/. If other repos query additional kube_* names not in this
+                # list, either add them here or set lowDataMode=false.
+                #
+                # NOTE: kube_pod_status_ready_time / kube_pod_status_scheduled_time are
+                # kept in the regex below but are not queried by any cloned UI repo
+                # (verified 2026-07-23). Canonical drops them. Retained deliberately to
+                # compare pod-lifecycle timing against the nri-bundle infra agent.
+                - source_labels: [__name__]
+                  regex: 'kube_(cronjob_(created|spec_suspend|status_active|status_last_schedule_time)|daemonset_(created|status_(current_number_scheduled|desired_number_scheduled|number_available|number_misscheduled|number_ready|number_unavailable|updated_number_scheduled))|deployment_(annotations|created|labels|metadata_generation|spec_(replicas|strategy_rollingupdate_max_surge)|status_(condition|observed_generation|replicas|replicas_available|replicas_ready|replicas_unavailable|replicas_updated))|horizontalpodautoscaler_(spec_(max_replicas|min_replicas)|status_(condition|current_replicas|desired_replicas))|job_(complete|created|failed|owner|spec_(active_deadline_seconds|completions|parallelism)|status_(active|completion_time|failed|start_time|succeeded))|namespace_(annotations|created|labels|status_phase)|node_status_(allocatable|capacity|condition)|persistentvolume(claim)?_(access_mode|capacity_bytes|created|info|resource_requests_storage_bytes|status_phase)|pod_(annotations|container_(info|resource_(limits|requests)|status_(last_terminated_exitcode|last_terminated_reason|last_terminated_timestamp|phase|ready|restarts_total|running|terminated|waiting|waiting_reason))|created|deletion_timestamp|info|labels|owner|start_time|status_(phase|ready|ready_time|scheduled|scheduled_time))|replicaset_(created|owner)|resourcequota(_created)?|service_(annotations|created|info|labels|spec_type|status_load_balancer_ingress)|statefulset_(created|persistentvolumeclaim_retention_policy|replicas|status_(current_revision|replicas|replicas_available|replicas_current|replicas_ready|replicas_updated)))'
+                  action: keep
+              {{- end }}
+      {{- if include "nr-ebpf-agent.controlPlane.shouldScrape" . }}
+      prometheus/controlplane:
+        config:
+          scrape_configs:
+            - job_name: apiserver
+              scrape_interval: {{ .Values.nrdotCollector.collectionInterval }}
+              kubernetes_sd_configs:
+                # EndpointSlice, not v1 Endpoints: Endpoints is deprecated since K8s 1.33 and
+                # every list/watch returns a warning. discovery.k8s.io/v1 is GA since 1.21.
+                - role: endpointslice
+                  namespaces:
+                    names:
+                      - default
+              scheme: https
+              tls_config:
+                ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+                insecure_skip_verify: false
+                server_name: kubernetes
+              bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+              relabel_configs:
+                - action: keep
+                  source_labels:
+                    - __meta_kubernetes_namespace
+                    - __meta_kubernetes_service_name
+                    - __meta_kubernetes_endpointslice_port_name
+                  regex: default;kubernetes;https
+                # Relabels below match canonical nr-k8s-otel-collector. The Control Plane
+                # Dashboard (template-otel.json) filters every panel on job_label.
+                - action: replace
+                  source_labels:
+                    - __meta_kubernetes_namespace
+                  target_label: namespace
+                - action: replace
+                  source_labels:
+                    - __meta_kubernetes_service_name
+                  target_label: service
+                - action: replace
+                  target_label: job_label
+                  replacement: apiserver
+              metric_relabel_configs:
+                # TRIMMED (2026-07-20): removed apiserver_request_total,
+                # apiserver_current_inflight_requests (zero hits in cloned repos).
+                #
+                # KEPT: kubernetes_build_info (-> k8s.cluster.info, gates
+                # KUBERNETESCLUSTER entity). go_goroutines, go_threads,
+                # process_resident_memory_bytes, process_cpu_seconds_total are read by
+                # kubernetes-cluster-explorer/common/components/ControlPlaneDashboard/
+                # template-otel.json for the API server panels.
+                #
+                # RE-ADDED (2026-07-23) apiserver_storage_objects for parity: canonical
+                # nr-k8s-otel-collector keeps it in lowDataMode (metricstransform/apiserver
+                # flips it to survive the LDM drop). ~67 resource-type series; ~248 dp/min
+                # at 30s. No cloned-repo UI reads it, but we
+                # match canonical rather than diverge full.
+                # LDM keep-list — only when lowDataMode on. LDM-off = full apiserver scrape
+                # (parity with canonical, whose apiserver job has no metric_relabel keep-list).
+                {{- if include "nr-ebpf-agent.lowDataMode" . }}
+                - source_labels: [__name__]
+                  regex: 'apiserver_storage_objects|kubernetes_build_info|go_goroutines|go_threads|process_resident_memory_bytes|process_cpu_seconds_total'
+                  action: keep
+                {{- end }}
+            # Controller-manager, scheduler and etcd are scraped by the control-plane
+            # DaemonSet (nr-ebpf-agent-nrdot-config-controlplane.yaml): kubeadm binds them
+            # to 127.0.0.1, which this non-hostNetwork Deployment cannot reach.
+      {{- end }}
+      k8s_events: {}
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 25
+      # NOTE: no resource_detection/cloudproviders here. This is the cluster-scoped
+      # Deployment (KSM + events + control-plane) — it does NOT run hostNetwork, so
+      # cloud IMDS is unreachable and the EKS detector falls back to its K8s-API path
+      # (GetK8sInstanceMetadata), which needs a node name + AWS IAM it doesn't have and
+      # crashes the collector ("node name is empty"). Cluster-scoped telemetry is
+      # node-agnostic anyway; cloud/host attributes are detected per-node on the
+      # per-node DaemonSet collector. Matches nr-k8s-otel-collector (no resourcedetection on its
+      # cluster Deployment). k8s.cluster.name comes from resource/newrelic (CLUSTER_NAME).
+      resource/drop_scrape_meta:
+        attributes:
+          - { key: service.name, action: delete }
+          - { key: service.instance.id, action: delete }
+          - { key: server.address, action: delete }
+          - { key: server.port, action: delete }
+          - { key: url.scheme, action: delete }
+          - { key: net.host.name, action: delete }
+          - { key: net.host.port, action: delete }
+          - { key: http.scheme, action: delete }
+      {{- if include "nr-ebpf-agent.controlPlane.shouldScrape" . }}
+      {{- include "nr-ebpf-agent.controlPlane.processors" . | nindent 6 }}
+      {{- end }}
+      metrics_transform/kube_pod_container_status_phase:
+        transforms:
+          - include: kube_pod_container_status_waiting
+            match_type: strict
+            action: update
+            new_name: kube_pod_container_status_phase
+            operations: [{ action: add_label, new_label: container_phase, new_value: waiting }]
+          - include: kube_pod_container_status_running
+            match_type: strict
+            action: update
+            new_name: kube_pod_container_status_phase
+            operations: [{ action: add_label, new_label: container_phase, new_value: running }]
+          - include: kube_pod_container_status_terminated
+            match_type: strict
+            action: update
+            new_name: kube_pod_container_status_phase
+            operations: [{ action: add_label, new_label: container_phase, new_value: terminated }]
+      metrics_transform/k8s_cluster_info:
+        transforms:
+          - include: kubernetes_build_info
+            action: update
+            new_name: k8s.cluster.info
+      # Managed-control-plane fallback (NR-608275): on EKS/GKE/AKS the apiserver is not
+      # scraped (no control-plane node), so kubernetes_build_info -> k8s.cluster.info above
+      # never fires and the KUBERNETESCLUSTER entity is never synthesized. Derive a single
+      # k8s.cluster.info datapoint from an always-present, LDM-kept KSM series instead
+      # (kube_namespace_status_phase; every cluster has namespaces). It inherits
+      # k8s.cluster.name (resource/newrelic) and drops service.name (resource/drop_scrape_meta),
+      # matching the KUBERNETESCLUSTER k8s.cluster.info synthesis rule. Wired into the KSM
+      # pipeline ONLY when control-plane scraping is off (see service.pipelines), so
+      # self-managed clusters keep the build_info-derived metric and never emit two.
+      # The entity is identical either way: its tags (k8s.clusterName, newrelic.chartVersion,
+      # tags.*) are resource attributes present here too. The only thing this KSM-derived
+      # metric lacks vs build_info is the K8s build/version labels (git_version, go_version,
+      # major/minor, ...) on the raw metric -- not used for entity synthesis. aggregate_labels
+      # collapses all datapoints to one -> +1 time series, negligible ingest.
+      metrics_transform/k8s_cluster_info_from_ksm:
+        transforms:
+          - include: kube_namespace_status_phase
+            match_type: strict
+            action: insert
+            new_name: k8s.cluster.info
+            operations:
+              - action: aggregate_labels
+                label_set: []
+                aggregation_type: max
+      filter/exclude_zero_value_kube_node_status_condition:
+        metrics:
+          datapoint:
+            - metric.name == "kube_node_status_condition" and value_double == 0.0
+      filter/exclude_zero_value_kube_persistentvolumeclaim_status_phase:
+        metrics:
+          datapoint:
+            - metric.name == "kube_persistentvolumeclaim_status_phase" and value_double == 0.0
+      filter/nr_exclude_zero_value_kube_pod_container_deployment_statuses:
+        metrics:
+          datapoint:
+            - metric.name == "kube_pod_status_phase" and value_double == 0.0
+            - metric.name == "kube_pod_status_ready" and value_double == 0.0
+            - metric.name == "kube_pod_status_scheduled" and value_double == 0.0
+            - metric.name == "kube_pod_container_status_phase" and value_double == 0.0
+            - metric.name == "kube_deployment_status_condition" and value_double == 0.0
+      filter/nr_exclude_zero_value_kube_jobs:
+        metrics:
+          datapoint:
+            - metric.name == "kube_job_complete" and value_double == 0.0
+      # LDM trim (2026-07-22): drop Prometheus synthetic scrape-health metrics
+      # (up, scrape_duration_seconds, scrape_samples_scraped,
+      # scrape_samples_post_metric_relabeling, scrape_series_added). These are injected by
+      # the scrape loop AFTER metric_relabel_configs, so the controlplane/ksm keep-lists
+      # cannot filter them — only a pipeline filter can. Not read by any UI; not in the
+      # canonical lowDataMode spec. resource/drop_scrape_meta only strips attributes.
+      # NOTE: uses the datapoint context (metric.name), matching the shipped
+      # filter/exclude_zero_value_* processors in this file. The metric-context form
+      # (`metric: [name == "up"]`) parsed cleanly on nrdot-collector 1.17.0 but did NOT
+      # drop the series (verified live 2026-07-22) — datapoint context is the proven path.
+      filter/drop_scrape_meta_metrics:
+        error_mode: ignore
+        metrics:
+          datapoint:
+            - metric.name == "up"
+            - IsMatch(metric.name, "^scrape_.*")
+      transform/convert_timestamp:
+        metric_statements:
+          - context: datapoint
+            conditions:
+              - IsMatch(metric.name, "kube_pod_container_status_last_terminated_timestamp")
+            statements:
+              - set(datapoint.attributes["kube_pod_container_status_last_terminated_timestamp_formatted"], FormatTime(Unix(Int(datapoint.value_double)), "%Y-%m-%dT%H:%M:%SZ"))
+      # Normalize the KSM container_id label ("containerd://<id>") into a bare
+      # container_id plus a separate runtime attribute -- parity with the canonical
+      # nr-k8s-otel-collector chart. kubelet_stats already emits a bare container.id;
+      # only the KSM kube_pod_container_info container_id carries the runtime prefix.
+      # error_mode: ignore keeps the IsMatch guard safe on datapoints without the label.
+      transform/extract_runtime:
+        error_mode: ignore
+        metric_statements:
+          - context: datapoint
+            conditions:
+              - IsMatch(datapoint.attributes["container_id"], ".*://.*")
+            statements:
+              - set(datapoint.attributes["runtime"], Split(datapoint.attributes["container_id"], "://")[0])
+              - set(datapoint.attributes["container_id"], Split(datapoint.attributes["container_id"], "://")[1])
+      {{- if include "nr-ebpf-agent.lowDataMode" . }}
+      transform/low_data_mode_inator:
+        metric_statements:
+          - context: metric
+            statements:
+              - set(metric.description, "")
+              - set(metric.unit, "")
+          - context: datapoint
+            statements:
+              - delete_key(datapoint.attributes, "id")
+              - delete_key(datapoint.attributes, "name")
+              - delete_key(datapoint.attributes, "interface")
+              - delete_key(datapoint.attributes, "cpu")
+              # Parity: canonical stamps low.data.mode=true on every metric via its
+              # metricstransform LDM flip; we set it here since our LDM is receiver-side.
+              - set(datapoint.attributes["low.data.mode"], "true")
+      {{- end }}
+      resource/newrelic:
+        attributes:
+          - key: k8s.cluster.name
+            value: ${env:CLUSTER_NAME}
+            action: upsert
+          - key: newrelic.entity.type
+            value: "k8s"
+            action: upsert
+          # Parity with canonical resource/newrelic — stamp chart version on every metric.
+          - key: newrelic.chart.version
+            value: {{ .Chart.Version | quote }}
+            action: upsert
+          # Parity with canonical: propagate global.customAttributes / customAttributes onto
+          # every metric.
+          {{- $customAttrs := include "newrelic.common.customAttributes" . | fromYaml }}
+          {{- range $key, $val := $customAttrs }}
+          - key: {{ $key }}
+            action: upsert
+            value: {{ $val | quote }}
+          {{- end }}
+      # K8s events typing (canonical nr-k8s-otel-collector parity). Without
+      # newrelic.event.type=OtlpInfrastructureEvent, k8s_events land as generic
+      # logs rather than registering as infrastructure events (nri-kube-events
+      # parity). transform/events stamps the originating node as event.source.host.
+      resource/events:
+        attributes:
+          - key: newrelic.event.type
+            value: "OtlpInfrastructureEvent"
+            action: upsert
+          - key: category
+            value: "kubernetes"
+            action: upsert
+      transform/events:
+        log_statements:
+          - context: log
+            statements:
+              - set(log.attributes["event.source.host"], resource.attributes["k8s.node.name"])
+      groupbyattrs:
+        keys:
+          - pod
+          - uid
+          - container
+          - daemonset
+          - replicaset
+          - replicationcontroller
+          - statefulset
+          - deployment
+          - cronjob
+          - configmap
+          - job
+          - job_name
+          - horizontalpodautoscaler
+          - persistentvolume
+          - persistentvolumeclaim
+          - endpoint
+          - mutatingwebhookconfiguration
+          - validatingwebhookconfiguration
+          - lease
+          - storageclass
+          - secret
+          - service
+          - resourcequota
+          - node
+          - namespace
+      transform/ksm:
+        metric_statements:
+          - delete_key(resource.attributes, "k8s.pod.uid")
+          - delete_key(resource.attributes, "k8s.pod.name")
+          - delete_key(resource.attributes, "k8s.container.name")
+          - delete_key(resource.attributes, "k8s.namespace.name")
+          - delete_key(resource.attributes, "k8s.node.name")
+          - delete_key(resource.attributes, "k8s.deployment.name")
+          - delete_key(resource.attributes, "k8s.replicaset.name")
+          - delete_key(resource.attributes, "k8s.statefulset.name")
+          - delete_key(resource.attributes, "k8s.daemonset.name")
+          - delete_key(resource.attributes, "k8s.replicationcontroller.name")
+          - delete_key(resource.attributes, "k8s.job.name")
+          - delete_key(resource.attributes, "k8s.cronjob.name")
+          - delete_key(resource.attributes, "k8s.hpa.name")
+          - delete_key(resource.attributes, "k8s.resourcequota.name")
+          - delete_key(resource.attributes, "k8s.volume.name")
+          - delete_key(resource.attributes, "k8s.pvc.name")
+          - set(resource.attributes["k8s.pod.uid"], resource.attributes["uid"]) where resource.attributes["uid"] != nil
+          - set(resource.attributes["k8s.pod.name"], resource.attributes["pod"]) where resource.attributes["pod"] != nil
+          - set(resource.attributes["k8s.container.name"], resource.attributes["container"]) where resource.attributes["container"] != nil
+          - set(resource.attributes["k8s.namespace.name"], resource.attributes["namespace"]) where resource.attributes["namespace"] != nil
+          - set(resource.attributes["k8s.node.name"], resource.attributes["node"]) where resource.attributes["node"] != nil
+          - set(resource.attributes["k8s.deployment.name"], resource.attributes["deployment"]) where resource.attributes["deployment"] != nil
+          - set(resource.attributes["k8s.replicaset.name"], resource.attributes["replicaset"]) where resource.attributes["replicaset"] != nil
+          - set(resource.attributes["k8s.statefulset.name"], resource.attributes["statefulset"]) where resource.attributes["statefulset"] != nil
+          - set(resource.attributes["k8s.daemonset.name"], resource.attributes["daemonset"]) where resource.attributes["daemonset"] != nil
+          - set(resource.attributes["k8s.replicationcontroller.name"], resource.attributes["replicationcontroller"]) where resource.attributes["replicationcontroller"] != nil
+          - set(resource.attributes["k8s.job.name"], resource.attributes["job_name"]) where resource.attributes["job_name"] != nil
+          - set(resource.attributes["k8s.cronjob.name"], resource.attributes["cronjob"]) where resource.attributes["cronjob"] != nil
+          - set(resource.attributes["k8s.hpa.name"], resource.attributes["horizontalpodautoscaler"]) where resource.attributes["horizontalpodautoscaler"] != nil
+          - set(resource.attributes["k8s.resourcequota.name"], resource.attributes["resourcequota"]) where resource.attributes["resourcequota"] != nil
+          - set(resource.attributes["k8s.volume.name"], resource.attributes["persistentvolume"]) where resource.attributes["persistentvolume"] != nil
+          - set(resource.attributes["k8s.pvc.name"], resource.attributes["persistentvolumeclaim"]) where resource.attributes["persistentvolumeclaim"] != nil
+          - delete_key(resource.attributes, "uid")
+          - delete_key(resource.attributes, "pod")
+          - delete_key(resource.attributes, "container")
+          - delete_key(resource.attributes, "namespace")
+          - delete_key(resource.attributes, "node")
+          - delete_key(resource.attributes, "deployment")
+          - delete_key(resource.attributes, "replicaset")
+          - delete_key(resource.attributes, "statefulset")
+          - delete_key(resource.attributes, "daemonset")
+          - delete_key(resource.attributes, "replicationcontroller")
+          - delete_key(resource.attributes, "job_name")
+          - delete_key(resource.attributes, "cronjob")
+          - delete_key(resource.attributes, "horizontalpodautoscaler")
+          - delete_key(resource.attributes, "resourcequota")
+          - delete_key(resource.attributes, "persistentvolume")
+          - delete_key(resource.attributes, "persistentvolumeclaim")
+      transform/ksm_datapoints:
+        metric_statements:
+          - set(resource.attributes["k8s.volume.name"], datapoint.attributes["volumename"]) where datapoint.attributes["volumename"] != nil
+          - delete_key(datapoint.attributes, "volumename")
+      k8s_attributes:
+        auth_type: serviceAccount
+        passthrough: false
+        extract:
+          metadata:
+            - k8s.pod.uid
+            - k8s.pod.start_time
+            - k8s.namespace.name
+            - k8s.node.name
+            - k8s.deployment.name
+            - k8s.replicaset.name
+            - k8s.statefulset.name
+            - k8s.daemonset.name
+            - k8s.cronjob.name
+            - k8s.job.name
+        pod_association:
+          - sources: [{ from: resource_attribute, name: k8s.pod.uid }]
+          - sources:
+            - { from: resource_attribute, name: k8s.pod.name }
+            - { from: resource_attribute, name: k8s.namespace.name }
+      cumulative_to_delta:
+        exclude:
+          metrics: [kube_pod_container_status_restarts_total]
+          match_type: strict
+      batch:
+        send_batch_size: 800
+        send_batch_max_size: 1000
+        timeout: {{ .Values.nrdotCollector.collectionInterval }}
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+    {{- if $nsKeys }}
+    connectors:
+      routing:
+        error_mode: ignore
+        default_pipelines: [metrics/acct-default]
+        table:
+        {{- range $i, $ns := $nsKeys }}
+          - context: resource
+            condition: attributes["k8s.namespace.name"] == {{ $ns | quote }}
+            pipelines: [metrics/acct-{{ $i }}]
+        {{- end }}
+    {{- end }}
+    exporters:
+      otlp_http/acct-default:
+        endpoint: ${env:NR_OTLP_ENDPOINT}
+        headers: {"api-key": "${env:NEW_RELIC_LICENSE_KEY}"}
+        compression: gzip
+    {{- range $i, $ns := $nsKeys }}
+      otlp_http/acct-{{ $i }}:
+        endpoint: ${env:NR_OTLP_ENDPOINT}
+        headers: {"api-key": "${env:NR_INGEST_KEY_{{ $i }}}"}
+        compression: gzip
+    {{- end }}
+    service:
+      extensions: [health_check]
+      pipelines:
+        metrics/in:
+          receivers: [prometheus/ksm]
+          processors: [memory_limiter, filter/drop_scrape_meta_metrics, resource/drop_scrape_meta, metrics_transform/kube_pod_container_status_phase, metrics_transform/k8s_cluster_info,{{- if ne (include "nr-ebpf-agent.controlPlane.shouldScrape" . | trim) "true" }} metrics_transform/k8s_cluster_info_from_ksm,{{- end }} filter/exclude_zero_value_kube_node_status_condition, filter/exclude_zero_value_kube_persistentvolumeclaim_status_phase, filter/nr_exclude_zero_value_kube_pod_container_deployment_statuses, filter/nr_exclude_zero_value_kube_jobs, transform/convert_timestamp, transform/extract_runtime, resource/newrelic, groupbyattrs, transform/ksm, transform/ksm_datapoints, k8s_attributes, cumulative_to_delta, {{- if include "nr-ebpf-agent.lowDataMode" . }} transform/low_data_mode_inator,{{- end }} batch]
+          exporters: [{{ if $nsKeys }}routing{{ else }}otlp_http/acct-default{{ end }}]
+        {{- if include "nr-ebpf-agent.controlPlane.shouldScrape" . }}
+        metrics/controlplane:
+          receivers: [prometheus/controlplane]
+          processors: [memory_limiter, filter/drop_scrape_meta_metrics, metrics_transform/k8s_cluster_info, {{- if include "nr-ebpf-agent.lowDataMode" . }} transform/low_data_mode_inator, resource/low_data_mode_inator,{{- end }} resource/newrelic, attributes/self, cumulative_to_delta, batch]
+          exporters: [otlp_http/acct-default]
+        {{- end }}
+        {{- if $nsKeys }}
+        metrics/acct-default:
+          receivers: [routing]
+          exporters: [otlp_http/acct-default]
+        {{- range $i, $ns := $nsKeys }}
+        metrics/acct-{{ $i }}:
+          receivers: [routing]
+          exporters: [otlp_http/acct-{{ $i }}]
+        {{- end }}
+        {{- end }}
+        logs:
+          receivers: [k8s_events]
+          processors: [memory_limiter, k8s_attributes, transform/events, resource/events, resource/newrelic, batch]
+          exporters: [otlp_http/acct-default]
+{{- end }}

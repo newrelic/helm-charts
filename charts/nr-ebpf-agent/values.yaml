@@ -1,4 +1,14 @@
 ---
+# Settings shared by every component of this chart.
+#
+# Each component's own defaults live in a separate file under components/:
+#   components/ebpf-agent.yaml  eBPF agent DaemonSet (ebpfAgent, protocols, data filters, report*, endpoints, proxies)
+#   components/nrdot.yaml       nrdot collectors + kube-state-metrics (infra, nrdotCollector)
+#   components/profiler.yaml    OpenTelemetry eBPF profiler (profiler)
+# The chart merges those defaults under your values at render time, so you
+# override any component key exactly as before, e.g. `--set profiler.enabled=true`
+# or `profiler: {enabled: true}` in your values file.
+
 # -- Name of the Kubernetes cluster to be monitored. Mandatory. Can be configured with `global.cluster`
 cluster: ""
 # -- The license key to use. Can be configured with `global.licenseKey`
@@ -29,395 +39,6 @@ fedramp:
   # -- (bool) Set to true to enable FedRAMP-compliant endpoints.
   # @default -- false
   enabled:
-# -- Custom OTLP endpoint URL. When set, this takes precedence over the region-based static endpoints.
-customOtlpEndpoint: ""
-# -- Whether TLS is enabled on the OTLP endpoint. Defaults to true.
-# Only overridden when both customOtlpEndpoint and this field are explicitly set.
-customOtlpEndpointTlsEnabled: true
-# -- Name of the Kubernetes secret containing the CA certificate for the custom OTLP endpoint.
-# Only used when customOtlpEndpoint is set. Must be provided together with customOtlpEndpointTlsCertSecretKey.
-customOtlpEndpointTlsCertSecret: ""
-# -- Key within the secret that contains the CA certificate.
-# Only used when customOtlpEndpoint is set. Must be provided together with customOtlpEndpointTlsCertSecret.
-customOtlpEndpointTlsCertSecretKey: ""
-# -- HTTP/HTTPS proxy configuration for OTLP endpoint.
-# Allows routing telemetry data through corporate proxies.
-otlpProxy:
-  # -- Proxy hostname (e.g., proxy.example.com). If empty, no proxy is used.
-  host: ""
-  # -- Proxy port (e.g., 8080). Required when host is set.
-  port: ""
-  # -- Proxy URL scheme: http or https (default: http)
-  scheme: "http"
-  # -- Username for proxy Basic Authentication (optional). If empty, no authentication is used.
-  user: ""
-  # -- Password for proxy Basic Authentication (optional). Only used with user.
-  # Recommended: Use existingSecret instead for security.
-  password: ""
-  # -- Alternative: Complete proxy URL (overrides individual settings above).
-  # Format: http://[user:pass@]host:port
-  url: ""
-  # -- Name of existing Kubernetes secret containing proxy credentials.
-  # Secret must contain keys: 'proxy-user' and 'proxy-password'.
-  existingSecret: ""
-# -- To configure the log level in increasing order of verboseness.
-# -- OFF, FATAL, ERROR, WARNING, INFO, DEBUG
-logLevel: ""
-# -- To configure log file path of eBPF Agent. If logging to this path fails, logs will be directed to stdout.
-logFilePath: ""
-# -- Enable APM data reporting. When enabled, the agent collects and reports application performance monitoring data. Controls APM data reporting. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
-reportApmData: "auto"
-# -- Enable network metrics reporting. When enabled, the agent collects and reports network metrics including TCP statistics. Controls network metrics reporting. Accepted values: 'true' (always send), 'false' (never send) and 'auto'
-reportNetworkMetrics: "auto"
-# -- Enable log reporting. When enabled, the agent collects and reports logs. Controls log reporting. Accepted values: 'true' (always send), 'false' (never send), 'auto' (send only when neither APM nor OTel agent is attached)
-reportLogs: "auto"
-# -- Enable high security mode. When enabled, forces the strictest data-capture settings across
-# monitored features (stage 1: forces ai_monitoring.genAICaptureMessageContent off)
-highSecurityMode: false
-# -- Enable agent/entity metadata reporting. When enabled (default), the agent exports agent and entity metadata to New Relic over HTTP. Set to false to disable the metadata reporting HTTP export path entirely.
-agentMetadataReporting: true
-
-ai_monitoring:
-  # -- Enable AI monitoring. When enabled, the agent collects and reports AI monitoring data.
-  # Accepted values: 'true' (always send), 'false' (never send) and
-  # 'auto' (send only when neither APM nor OTel agent is attached)
-  enabled: "false"
-  # samplingLatency represents the sampling latency threshold for the spans to export.
-  # Options: any percentile from p0 to p99 (e.g., p0, p1, p5, p10, p50, p90, p99).
-  samplingLatency: "p50"
-  # -- samplingErrorRate represents the error rate threshold
-  # for an HTTP route where surpassing it would mean the
-  # corresponding spans of the route are exported.
-  # Options: 1-100
-  samplingErrorRate: ""
-  # -- Enable GenAI capture message content. When enabled, the agent captures
-  # message content for GenAI interactions. Use with caution.
-  genAICaptureMessageContent: false
-
-# -- HTTP path normalization patterns. Each pattern must contain at least one * wildcard.
-# Use '!' prefix for exclusion patterns to preserve paths as-is (skip auto-clustering).
-# Patterns are applied before auto-clustering and take precedence over it.
-# Example:
-# httpPathNormalizationPatterns:
-#   - "/api/users/*"
-#   - "/api/orders/*"
-#   - "!/health/*"
-httpPathNormalizationPatterns: []
-
-# -- Maximum number of bytes captured from an HTTP request/response body.
-# Default: 1048576 (1MB) when ai_monitoring.enabled is 'true' or 'auto', otherwise 1024 (1KB).
-# Increase this value if AI monitoring payloads are being truncated.
-# Example: 2097152 for 2MB
-httpBodyLimitBytes: ""
-
-# -- Custom labels to be added to all entities reported by the eBPF agent.
-# These labels are sent as the NEW_RELIC_LABELS environment variable in the format "key1:value1;key2:value2".
-# Example:
-# entityLabels:
-#   datacenter: "us-east-1"
-#   cluster: "prod-cluster"
-#   environment: "production"
-entityLabels: {}
-
-
-# -- All data drop filters configuration
-# Configure filters to drop all types of data (Network Metrics and APM data) based on config provided
-allDataFilters:
-  # -- Drop data from the newrelic namespace and newrelic-bundle services.
-  # RENAMED from 'dropDataNewRelic' for clarity. The old name is deprecated but still supported for backward compatibility.
-  dropNewRelicBundle: true
-  # -- List of Kubernetes namespaces for which all data should be dropped by the agent.
-  # Use either dropNamespaces or keepNamespaces to filter namespaces, not both. If both are provided, keepNamespaces takes precedence.
-  dropNamespaces: ["kube-system"]
-  # -- List of Kubernetes namespaces for which all data should be sent by the agent.
-  # Use either dropNamespaces or keepNamespaces to filter namespaces, not both. If both are provided, keepNamespaces takes precedence.
-  keepNamespaces: []
-  # -- Pod labels to match for filtering all data. Empty map means no label-based filtering
-  # Example: dropPodLabels: { "app": "frontend", "env": "production" }
-  # Use either dropPodLabels or keepPodLabels to filter based on pod labels, not both. If both are provided, keepPodLabels takes precedence.
-  dropPodLabels: {}
-  # -- Pod labels to match for keeping all data. Empty map means no label-based filtering
-  # Example: keepPodLabels: { "app": "frontend", "env": "production" }
-  # Use either dropPodLabels or keepPodLabels to filter based on pod labels, not both. If both are provided, keepPodLabels takes precedence.
-  keepPodLabels: {}
-  # -- Define a regex to match k8s service names to drop. Example "kube-dns|otel-collector|\\bblah\\b"
-  # Use either dropServiceNameRegex or keepServiceNameRegex to filter service names, not both.
-  # If both are provided, keepServiceNameRegex takes precedence.
-  dropServiceNameRegex: ""
-  # -- This config acts as a bypass for the dropServiceNameRegex config.
-  # Service names that match this regex will not have their data dropped by the dropServiceNameRegex.
-  # Use either dropServiceNameRegex or keepServiceNameRegex to filter service names, not both.
-  # If both are provided, keepServiceNameRegex takes precedence.
-  # RENAMED from 'allowServiceNameRegex' for clarity. The old name is deprecated but still supported for backward compatibility.
-  keepServiceNameRegex: ""
-  # -- Drop all data for applications/entities that have NewRelic/OTEL APM agents running
-  dropApmAgentEnabledEntity: false
-
-# -- APM data filters configuration
-# Configure filters to drop ebpf APM data based on config provided
-apmDataFilters:
-  # -- Pod labels to match for filtering APM data. Empty map means no label-based filtering
-  # Example: dropPodLabels: { "app": "frontend", "env": "production" }
-  dropPodLabels: {}
-  # -- List of entity names to drop ebpf APM data for
-  dropEntityName: []
-  # -- List of entity names to always keep APM data. By default all entities are kept/enabled
-  # -- This config bypasses dropEntityName filter.
-  keepEntityName: []
-  # -- Enable JVM metrics reporting. When enabled, the agent collects and reports JVM metrics for Java applications
-  jvmMetricsReporting: true
-
-# -- Network metrics Data filter / TCP stats filters
-# Configure filters to drop/keep Network metrics data based on config provided
-networkMetricsDataFilter:
-  # -- Pod labels to match for filtering Network metrics data. Empty map means no label-based filtering
-  # Example: dropPodLabels: { "app": "frontend", "env": "production" }
-  dropPodLabels: {}
-  # -- List of entity names to drop Network metrics data for
-  dropEntityName: []
-  # -- List of entity names to always keep Network metrics data. By default all entities are kept/enabled
-  # -- This config bypasses dropEntityName filter.
-  keepEntityName: []
-
-# -- Log data filters configuration
-# Configure filters to drop/keep log data based on the config provided
-logDataFilters:
-  # -- Application/entity log reporting filters
-  applicationLogReporting:
-    # -- Enable log reporting for entity monitored by eBPF Agent
-    enabled: true
-    # -- Regex to match log file path to include for entity log reporting and by default STD streams are included.
-    fileRegex: ".*\\.log$"
-    # -- The eBPF agent collects and reports STDOUT/STDERR STREAM logs to New Relic for entities that match this regex.
-    # The entities are identified by their "NEW_RELIC_APP_NAME" (if provided) or their Kubernetes service name.
-    # By default forwards logs for all entities
-    keepStdStreamEntityRegex: ".*"
-    # -- The eBPF agent collects and reports FILE logs to New Relic for entities that match this regex.
-    # The entities are identified by their "NEW_RELIC_APP_NAME" (if provided) or their Kubernetes service name.
-    # By default forwards logs for all entities
-    keepFileEntityRegex: ".*"
-    # -- Minimum log level to report (e.g., TRACE, DEBUG, INFO, WARN, ERROR). Default: INFO
-    logLevelThreshold: "INFO"
-    # -- Application log events are collected up to the configured amount. Afterwards,
-    # events are sampled to maintain an even distribution across the harvest cycle.
-    # Default is 10000. Setting to 0 will disable.
-    maxSamplesPerMinute: 10000
-
-  # -- Receive logs over TCP/UDP/HTTP without a separate collector (e.g., OTel, Fluent Bit).
-  # Address formats: ":<port>" (all interfaces), "<name>:<port>" (DNS/Kubernetes Service, resolved at start), or "<ip>:<port>" (that IP only).
-  #
-  # TCP and HTTP take an optional per-address tls block (enabled defaults to false). UDP has no tls
-  # (no DTLS). With enabled: true, secretName is required: the name of a Secret in the release
-  # namespace that holds the PEM certificate and private key. A kubernetes.io/tls Secret (e.g. one
-  # created by cert-manager) works as is. The chart mounts each referenced Secret read-only at
-  # /etc/nr-ebpf/tls/<secretName> and passes the file paths to the agent, so you never write paths.
-  # Several addresses may share one Secret. Whole Secrets are mounted, so key names are free-form.
-  # certKey, keyKey and clientCaKey are not the certificate or key themselves: each is the name of a key
-  # inside the Secret (for example tls.crt), and the chart looks that key up in the mounted Secret.
-  # An address with tls.enabled but no secretName fails at render time. If the files cannot be read
-  # at runtime that address does not start, so it never falls back to plaintext.
-  # An optional clientCaKey names the key in the Secret that holds a PEM CA bundle and turns on mutual TLS:
-  # clients must present a certificate signed by it. An unreadable CA fails that address instead of
-  # serving it without client verification.
-  # Secret updates are not picked up until the agent pods restart.
-  tcpLogReporting:
-    # -- Enable the TCP log listeners. A connection idle for 60 s is closed; the idle timer restarts only
-    # after each 64 bytes received, so a sender that writes less than that per minute (e.g. a heartbeat) is disconnected and must reconnect.
-    enabled: false
-    # -- Max concurrent TCP connections, shared by all TCP addresses. At the cap, a new connection is accepted
-    # and the stalest one is closed.
-    maxConnections: 256
-    addresses: []
-    # - address: ":5170"     # binds to all addresses for fluentbit
-    # - address: ":6514"     # binds to all addresses for coralogix
-    # - address: "<IP>/<ServiceName>/<DNS>:<port>"    # If the listener is deployment at the specific IP/ServiceName/Domain
-    # - address: ":<port>"     # with TLS on
-    #   tls:
-    #     enabled: true
-    #     secretName: syslog-tls     # required
-    #     certKey: tls.crt           # optional, default tls.crt; name of the Secret key holding the certificate
-    #     keyKey: tls.key            # optional, default tls.key; name of the Secret key holding the private key
-    #     clientCaKey: ca.crt        # optional, no default; name of the Secret key holding the CA that signed client certs
-  httpLogReporting:
-    # -- Enable the HTTP log listeners. Extracts the log payload from the body of any HTTP/1.x request that has a
-    # Content-Length; chunked Transfer-Encoding is unsupported. Address binding, TLS, and idle timeouts match TCP behavior.
-    enabled: false
-    # -- Max concurrent HTTP connections, shared by all HTTP addresses, separate from the TCP cap.
-    # At the cap, a new connection is accepted and the stalest one is closed.
-    maxConnections: 256
-    addresses: []
-    # - address: ":80"     # binds to all addresses for fluentbit
-    # - address: "<IP>/<ServiceName>/<DNS>:<port>"    # If the listener is deployment at the specific IP/ServiceName/Domain
-    # - address: ":<port>"     # with TLS on
-    #   tls:
-    #     enabled: true
-    #     secretName: http-tls       # required
-    #     certKey: tls.crt           # optional, default tls.crt; name of the Secret key holding the certificate
-    #     keyKey: tls.key            # optional, default tls.key; name of the Secret key holding the private key
-    #     clientCaKey: ca.crt        # optional, no default; name of the Secret key holding the CA that signed client certs
-  udpLogReporting:
-    # -- Enable the UDP log listeners. Binds one connectionless socket per address with no concurrency limit, discarding datagrams upon receipt.
-    enabled: false
-    addresses: []
-    # - address: ":5170"     # binds to all addresses for fluentbit
-    # - address: ":5140"     # binds to all addresses for corologics
-
-  # -- Capture logs written to the local syslog socket.
-  syslogLogReporting:
-    enabled: false
-  # -- Capture logs written to the systemd journal.
-  journaldLogReporting:
-    enabled: false
-
-# The protocols to enable for tracing in the socket_tracer. There is an ability to configure span export if it is enabled.
-# Each protocol has the flexibility to selectively enable the type of OTLP data to export.
-# Metrics are sent by default when a protocol is enabled and it supports metrics. Note: AMQP, Kafka, DNS do not report metrics.
-# samplingLatency represents the sampling latency threshold for the spans to export.
-# Options: any percentile from p0 to p99 (e.g., p0, p1, p5, p10, p50, p90, p99).
-protocols:
-  global:
-    # Controls maximum unlinked spans reported per protocol. Set to 0 to disable limit.
-    # Unlinked spans are spans that the eBPF agent captures but cannot associate with its parent.
-    max_unlinked_spans: "100"
-    # Reserves a configurable percentage of the unlinked span quota for error spans, ensuring error visibility even when normal spans arrive first.
-    unlinked_spans_error_quota_percentage: "30"
-  http:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-      # -- samplingErrorRate represents the error rate threshold for an HTTP route where surpassing it would mean the corresponds spans of the route are exported.
-      # Options: 1-100
-      samplingErrorRate: ""
-  thrift:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-      samplingErrorRate: ""
-  # -- Traces MySQL wire-protocol traffic, which also covers MariaDB and Aurora MySQL.
-  # Both speak the same wire protocol as MySQL, so there is no separate mariadb or
-  # aurora_mysql section to configure -- enabling/disabling protocols.mysql is enough.
-  # The specific flavor is auto-detected per-connection from the server handshake and
-  # reported per-record; it cannot be configured.
-  mysql:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  pgsql:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  cass:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  redis:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  mongodb:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  kafka:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  amqp:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  dns:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  dynamodb:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  mssql:
-    enabled: true
-    spans:
-      enabled: true
-      samplingLatency: "p50"
-  websocket:
-    enabled: true
-    # -- Reports local_port / server.port on INCOMING (server-side) WebSocket metrics.
-    # Off by default: adds one series per listener, which explodes when a process listens on many ports.
-    includeServerLocalPort: false
-    # -- Reports remote_port / server.port on OUTGOING (client-side) WebSocket metrics.
-    # Off by default: adds one series per upstream port, which explodes with many upstreams.
-    includeClientRemotePort: false
-
-# Configuration to apply on the eBPF agent daemonset.
-ebpfAgent:
-  image:
-    # -- eBPF agent image registry. Overrides `global.images.registry`. Defaults to docker.io
-    registry: ""
-    # -- eBPF agent image repository (path only, no registry prefix).
-    repository: newrelic/newrelic-ebpf-agent
-    # -- The tag of the eBPF agent image to be deployed. If empty, uses Chart.AppVersion.
-    tag: ""
-    # -- Image pull policy. Overrides `global.images.pullPolicy`
-    pullPolicy: ""
-  # -- Configuration for the kernel header installer init container.
-  # Agent versions >= 1.7.0 use CO-RE/BTF and do not need kernel headers installed on the host, so the
-  # init container is skipped automatically for those versions. Older agent versions still require it.
-  kernelHeaderInstaller:
-    # -- Force the kernel header installer on (true) or off (false), bypassing agent version detection.
-    # Leave empty to auto-detect based on the resolved ebpfAgent.image.tag / Chart.AppVersion.
-    enabled: ""
-    image:
-      # -- Kernel header installer image registry. Overrides `global.images.registry`. Defaults to docker.io
-      registry: ""
-      # -- Kernel header installer image repository (path only, no registry prefix).
-      repository: newrelic/newrelic-ebpf-agent
-      # -- The tag of the kernel header installer image. Defaults to agent-base-image-latest
-      tag: agent-base-image-latest
-      # -- Image pull policy for kernel header installer. Overrides `global.images.pullPolicy`
-      pullPolicy: ""
-  resources:
-    limits:
-      # -- Max memory allocated to the container.
-      memory: 2Gi
-    requests:
-      # -- Min CPU allocated to the container.
-      cpu: 100m
-      # -- Min memory allocated to the container.
-      memory: 250Mi
-  serviceAccount:
-    annotations: {}
-  # -- Sets ebpfAgent pod tolerations. Overrides `tolerations` and `global.tolerations`
-  tolerations: []
-  # -- Sets ebpfAgent pod affinities. Overrides `affinity` and `global.affinity`
-  affinity: {}
-  # -- Sets ebpfAgent pod Annotations. Overrides `podAnnotations` and `global.podAnnotations`
-  podAnnotations: {}
-  # -- Sets ebpfAgent pod podSecurityContext. Overrides `podSecurityContext` and `global.securityContext.pod`
-  podSecurityContext: {}
-  # Sets the absolute path of the complete directory where the required linux headers are manually downloaded and placed for the eBPF agent to use.
-  # This is useful under restricted environments where agent is not able to download required linux headers. The required headers are identified by the agent based on the kernel version.
-  # The absolute path in case of K8s should also be prepended with /host when necessary.
-  # ---- USE ONLY AFTER NEW RELIC SUPPORT RECOMMENDATION. ----
-  # DEPRECATED: Only applicable to agent versions < 1.7.0. Agent versions >= 1.7.0 use CO-RE/BTF and never need kernel headers,
-  # so this field has no effect on them and will be removed in a future chart release once pre 1.7.0 agents are no longer supported.
-  downloadedPackagedHeadersPath: ""
-  # Sets the absolute path of the complete directory where the linux headers are present for the eBPF agent to use.
-  # This is useful where required linux headers could not be installed or path could not be determined. The absolute path in case of K8s should also be prepended with /host when necessary.
-  # ---- USE ONLY AFTER NEW RELIC SUPPORT RECOMMENDATION. ----
-  # DEPRECATED: Only applicable to agent versions < 1.7.0. Agent versions >= 1.7.0 use CO-RE/BTF and never need kernel headers,
-  # so this field has no effect on them and will be removed in a future chart release once pre 1.7.0 agents are no longer supported.
-  distroKernelHeadersPath: ""
 # -- Image pull secrets. Overrides `global.images.pullSecrets`
 imagePullSecrets: []
 
@@ -431,11 +52,31 @@ priorityClassName: ""
 dnsConfig: {}
 # -- Sets all pods' node selector. Can be configured also with `global.nodeSelector`
 nodeSelector: {}
-# -- Sets all pods' tolerations to node taints. Can be configured also with `global.tolerations`
-tolerations: []
+# -- Sets all pods' tolerations to node taints. Can be configured also with `global.tolerations`.
+# Defaults to tolerating ALL `NoSchedule`/`NoExecute` taints so the agent (and the per-node
+# nrdot collector DaemonSet, which inherits the agent's tolerations) is scheduled on every node — matching nri-kubernetes.
+# This is required for full K8s infra parity: nodes carrying taints such as
+# `CriticalAddonsOnly` (e.g. AKS system pools) would otherwise be left unmonitored.
+# Set to `[]` to restrict scheduling, or override per-component via `ebpfAgent.tolerations`.
+tolerations:
+  - operator: "Exists"
+    effect: "NoSchedule"
+  - operator: "Exists"
+    effect: "NoExecute"
 # -- Sets all pods' affinities. Can be configured also with `global.affinity`
 affinity: {}
 # -- Sets all pods' podSecurityContext. Can be configured also with `global.securityContext.pod`
 podSecurityContext: {}
 # --  Kubernetes cluster domain.
 kubernetesClusterDomain: cluster.local
+
+# =============================================================================
+# Multi-account routing + nrdot Kubernetes-infrastructure collector
+# =============================================================================
+# -- Map of Kubernetes namespace -> New Relic license key, for routing telemetry
+# to different accounts. The customer sets this ONCE; the chart generates from it
+# both the eBPF agent's routing map (NAMESPACE_LICENSE_KEY_MAP) and the nrdot
+# collector's per-account exporters. Namespaces not listed
+# fall back to the default `licenseKey`. Keys are stored in the chart Secret.
+# Example: namespaceLicenseKeys: { team-a: "NRAK-aaa", team-b: "NRAK-bbb" }
+namespaceLicenseKeys: {}

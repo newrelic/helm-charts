@@ -1,0 +1,79 @@
+suite: per-node host metrics - system.paging.operations and host_info tags (parity with the ebpf-host VM recipe)
+templates:
+  - templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+  - templates/nr-ebpf-agent-nrdot-pernode-daemonset.yaml
+  - templates/secrets.yaml
+release:
+  name: my-release
+  namespace: my-namespace
+
+tests:
+  - it: keeps only major system.paging.operations, split by system.paging.fault.type
+    set: &base
+      cluster: test-cluster
+      licenseKey: test-license-key
+      nrdotCollector:
+        enabled: true
+    template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'metric.name == "system.paging.operations" and attributes\["type"\] == "minor"'
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'set\(datapoint.attributes\["system.paging.fault.type"\], datapoint.attributes\["type"\]\) where metric.name == "process.paging.faults" or metric.name == "system.paging.operations"'
+      # Summing by direction or deleting `type` would leave nothing for the filter and rescale to match.
+      - notMatchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'include: system\.paging\.operations'
+      - notMatchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'attributes/host_paging'
+
+  - it: rescales major system.paging.operations from gopsutil's x4096 back to pages
+    set:
+      <<: *base
+    template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'set\(datapoint.value_int, datapoint.value_int / 4096\) where metric.name == "system.paging.operations" and datapoint.attributes\["system.paging.fault.type"\] == "major"'
+
+  - it: runs filter, rename and rescale in that order in metrics/host, before cumulative_to_delta
+    set:
+      <<: *base
+    template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'filter/host, transform/host_paging_fault_type, transform/host_paging_scale, [^\]]*cumulative_to_delta'
+
+  - it: defines resource/host_info with the recipe's six host tags and adds it to metrics/host
+    set:
+      <<: *base
+    template: templates/nr-ebpf-agent-nrdot-config-pernode.yaml
+    asserts:
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: '(?s)resource/host_info:\s+attributes:\s+- key: kernelVersion\s+value: <HOST_INFO_PLACEHOLDER>.*- key: linuxDistribution\s+value: <HOST_INFO_PLACEHOLDER>.*- key: coreCount\s+value: <HOST_INFO_PLACEHOLDER>.*- key: processorCount\s+value: <HOST_INFO_PLACEHOLDER>.*- key: systemMemoryBytes\s+value: <HOST_INFO_PLACEHOLDER>.*- key: fullHostname\s+value: <HOST_INFO_PLACEHOLDER>'
+      - matchRegex:
+          path: data["pernode.yaml"]
+          pattern: 'resource/host, resource/host_info, cumulative_to_delta'
+
+  - it: fills every resource/host_info key from the node in the init container, as strings
+    set:
+      <<: *base
+    template: templates/nr-ebpf-agent-nrdot-pernode-daemonset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: nrdot-get-allocatable
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'for k in kernelVersion linuxDistribution coreCount processorCount systemMemoryBytes fullHostname; do'
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'resource/host_info\\"\.attributes\[\] \| select\(\.key == \\"\$k\\"\)\.value\) = strenv\(\$k\)'
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'export linuxDistribution=\$\{linuxDistribution:-unknown\}'
