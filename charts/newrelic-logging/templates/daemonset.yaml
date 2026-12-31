@@ -144,7 +144,7 @@ spec:
           command:
             - /fluent-bit/bin/fluent-bit
             - -c
-            - /fluent-bit/etc/fluent-bit.conf
+            - {{ if eq (include "newrelic-logging.config.format" .) "native" }}/fluent-bit/etc/fluent-bit.yaml{{ else }}/fluent-bit/etc/fluent-bit.conf{{ end }}
             - -e
             - /fluent-bit/bin/out_newrelic.so
           volumeMounts:

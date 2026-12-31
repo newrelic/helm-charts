@@ -109,6 +109,111 @@ fluentBit:
   # and parsers.conf (parsers). The configuration below is not configured for lowDataMode and will
   # send all attributes.  If custom configuration is required, update these variables.
   config:
+    # Config format: `legacy` (classic .conf, default) or `native` (Fluent Bit YAML).
+    # `legacy` uses the classic keys below (service, inputs, filters, ...). `native` uses the `native` block
+    # below, which has the same sections in Fluent Bit YAML. Only the set for the chosen format is used.
+    # Native needs the newrelic-fluentbit-output image >= 2.2.0 (Fluent Bit 3.2) and is not supported on Windows yet.
+    # In native mode the options of the newrelic output must be lowercase (licensekey, lowdatamode, sendmetrics, ...).
+    # Lists are replaced, not merged: to change one filter, repeat the others you want to keep.
+    format: legacy
+    native:
+      service:
+        flush: 1
+        log_level: "${LOG_LEVEL}"
+        daemon: "off"
+        http_server: "on"
+        # Listening on :: binds a dual-stack socket, so the health check
+        # (and liveness probe) works on IPv4-only, IPv6-only, and dual-stack clusters.
+        http_listen: "::"
+        http_port: 2020
+        health_check: "on"
+
+      inputs:
+        - name: tail
+          alias: pod-logs-tailer
+          tag: kube.*
+          path: "${PATH}"
+          multiline.parser: "${LOG_PARSER}"
+          db: "${FB_DB}"
+          mem_buf_limit: 7MB
+          skip_long_lines: "on"
+          refresh_interval: 10
+
+      extraInputs: []
+      # extraInputs:
+      #   - name: dummy
+      #     tag: dummy.log
+
+      filters:
+        - name: kubernetes
+          alias: kubernetes-enricher
+          match: kube.*
+          kube_url: https://kubernetes.default.svc.cluster.local:443
+          buffer_size: "${K8S_BUFFER_SIZE}"
+          k8s-logging.exclude: "${K8S_LOGGING_EXCLUDE}"
+        - name: record_modifier
+          alias: node-attributes-enricher
+          match: "*"
+          record: cluster_name ${CLUSTER_NAME}
+
+      extraFilters: []
+      # extraFilters:
+      #   - name: grep
+      #     match: "*"
+      #     exclude: log lvl=debug*
+
+      # Used instead of `filters` when lowDataMode is on.
+      lowDataModeFilters:
+        - name: kubernetes
+          alias: kubernetes-enricher
+          match: kube.*
+          kube_url: https://kubernetes.default.svc.cluster.local:443
+          buffer_size: "${K8S_BUFFER_SIZE}"
+          k8s-logging.exclude: "${K8S_LOGGING_EXCLUDE}"
+          labels: "off"
+          annotations: "off"
+        - name: nest
+          alias: kubernetes-attribute-lifter
+          match: "*"
+          operation: lift
+          nested_under: kubernetes
+        - name: record_modifier
+          alias: node-attributes-enricher-filter
+          match: "*"
+          record: cluster_name ${CLUSTER_NAME}
+          allowlist_key:
+            - container_name
+            - namespace_name
+            - pod_name
+            - stream
+            - message
+            - log
+
+      outputs:
+        - name: newrelic
+          alias: newrelic-logs-forwarder
+          match: "*"
+          licensekey: "${LICENSE_KEY}"
+          endpoint: "${ENDPOINT}"
+          lowdatamode: "${LOW_DATA_MODE}"
+          sendmetrics: "${SEND_OUTPUT_PLUGIN_METRICS}"
+          retry_limit: "${RETRY_LIMIT}"
+
+      extraOutputs: []
+      # extraOutputs:
+      #   - name: "null"
+      #     match: "*"
+
+      # Fluent Bit YAML `parsers:` and `multiline_parsers:` sections.
+      parsers: []
+      # parsers:
+      #   - name: my_custom_parser
+      #     format: json
+      #     time_key: time
+      #     time_format: "%Y-%m-%dT%H:%M:%S.%L"
+      #     time_keep: "on"
+      multilineParsers: []
+
     # Note that Prometheus metric collection needs the HTTP server to be online at port 2020 (see fluentBit.config.metricInstrumentation)
     service: |
       [SERVICE]

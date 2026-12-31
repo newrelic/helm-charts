@@ -174,6 +174,13 @@ See [values.yaml](values.yaml) for the default values
 | `hostNetwork`                                                | Set the hostNetwork property for fluentbit pods.                                                                                                                                                                                                                                                                                                                                     |                                                                                 |
 | `enableLinux`                                                | Enable log collection from Linux containers. This is the default behavior. In case you are only interested of collecting logs from Windows containers, set this to `false`.                                                                                                                                                                                                          | `true`                                                                          |
 | `enableWindows`                                              | Enable log collection from Windows containers. Please refer to the [Windows support](#windows-support) section for more details.                                                                                                                                                                                                                                                     | `false`                                                                         |
+| `fluentBit.config.format`                                    | Config format: `legacy` (classic `.conf`) or `native` (Fluent Bit YAML). See [Native (YAML) configuration](#native-yaml-configuration) | `legacy` |
+| `fluentBit.config.native.service`                            | Native `service:` section. Keys can be overridden one by one | see `values.yaml` |
+| `fluentBit.config.native.inputs` / `extraInputs`             | Native pipeline inputs, and extra inputs appended to them. Lists replace, they are not merged | see `values.yaml` |
+| `fluentBit.config.native.filters` / `extraFilters`           | Native pipeline filters, and extra filters appended to them | see `values.yaml` |
+| `fluentBit.config.native.lowDataModeFilters`                 | Native filters used instead of `filters` when lowDataMode is on | see `values.yaml` |
+| `fluentBit.config.native.outputs` / `extraOutputs`           | Native pipeline outputs (the New Relic output by default), and extra outputs | see `values.yaml` |
+| `fluentBit.config.native.parsers` / `multilineParsers`       | Native `parsers:` and `multiline_parsers:` sections | `[]` |
 | `fluentBit.config.service`                                   | Contains fluent-bit.conf Service config                                                                                                                                                                                                                                                                                                                                              |                                                                                 |
 | `fluentBit.config.inputs`                                    | Contains fluent-bit.conf Inputs config                                                                                                                                                                                                                                                                                                                                               |                                                                                 |
 | `fluentBit.config.extraInputs`                               | Contains extra fluent-bit.conf Inputs config                                                                                                                                                                                                                                                                                                                                         |                                                                                 |
@@ -193,6 +200,30 @@ See [values.yaml](values.yaml) for the default values
 | `livenessProbe.timeoutSeconds`                               | Number of seconds after which the liveness probe times out.                                                                                                                                                                                                                                                                                                                          | `5`                                                                             |
 | `livenessProbe.failureThreshold`                             | When a liveness probe fails, Kubernetes will try `failureThreshold` times before giving up.                                                                                                                                                                                                                                                                                          | `3`                                                                             |
 | `fluentBit.criEnabled`                                       | We assume that `kubelet`directly communicates with the container engine using the [CRI](https://kubernetes.io/docs/concepts/overview/components/#container-runtime) specification. Set this to `false` if your K8s installation uses [dockershim](https://kubernetes.io/docs/tasks/administer-cluster/migrating-from-dockershim/) instead, in order to get the logs properly parsed. | `true`                                                                          |
+
+### Native (YAML) configuration
+
+Fluent Bit plans to deprecate the classic configuration format at the end of 2026. The chart can generate a Fluent Bit YAML configuration instead. It is opt-in, and `legacy` stays the default, so upgrades change nothing.
+
+```yaml
+fluentBit:
+  config:
+    format: native
+    native:
+      extraFilters:
+        - name: grep
+          match: "*"
+          exclude: log lvl=debug*
+```
+
+`format` picks which set of keys the chart uses. `legacy` reads `fluentBit.config.service`, `inputs`, `filters`, `outputs` and the `extra*` keys. `native` reads the same sections under `fluentBit.config.native`, written as Fluent Bit YAML, and renders them into `fluent-bit.yaml`. The defaults are the same pipeline as legacy: the `tail` input, the `kubernetes` and `record_modifier` filters (or the lowDataMode set), the New Relic output, and the Fluent Bit metrics.
+
+- Needs the `newrelic-fluentbit-output` image `>= 2.2.0` (Fluent Bit 3.2). The chart fails to render with an older tag. A tag that is not a version, such as `latest`, is not checked.
+- The sets are separate. In native mode the classic keys are not used, and setting the classic `extraInputs`, `extraFilters`, `extraOutputs` or `parsers` fails the render. In legacy mode, setting a native `extra*` key, `parsers` or `multilineParsers` fails the render. Both would be dropped silently otherwise.
+- Helm replaces lists instead of merging them. To change one filter, repeat the others you want to keep, or use `extraFilters` to add one.
+- The options of the `newrelic` output must be lowercase in YAML (`licensekey`, `lowdatamode`, `sendmetrics`). The camelCase spelling is not recognised.
+- Not supported on Windows yet. Setting `enableWindows` with `native` fails the render.
+- To roll back, set `format` back to `legacy` (or remove it) and upgrade. The classic `fluentBit.config.*` values are still there.
 
 ### Region when the license key is stored in a Secret
 

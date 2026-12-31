@@ -5,6 +5,11 @@ metadata:
   labels: {{ include "newrelic-logging.labels" . | indent 4 }}
   name: {{ template "newrelic-logging.fluentBitConfig" . }}
 data:
+{{- include "newrelic-logging.native.validate" . }}
+{{- if eq (include "newrelic-logging.config.format" .) "native" }}
+  fluent-bit.yaml: |
+    {{- include "newrelic-logging.native.config" . | nindent 4 }}
+{{- else }}
   fluent-bit.conf: |
     {{- if .Values.fluentBit.config.service }}
       {{- .Values.fluentBit.config.service | nindent 4 }}
@@ -34,3 +39,4 @@ data:
   {{- if .Values.fluentBit.config.parsers }}
     {{- .Values.fluentBit.config.parsers | nindent 4}}
   {{- end }}
+{{- end }}
