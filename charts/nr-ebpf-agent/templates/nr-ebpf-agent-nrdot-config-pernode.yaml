@@ -144,8 +144,10 @@ data:
               process.command_line:
                 enabled: false
               # Source of the pod/container attributes (transform/host_process_k8s); dropped
-              # before export.
+              # before export. process.linux.cgroup is the renamed attribute in newer OTel versions.
               process.cgroup:
+                enabled: true
+              process.linux.cgroup:
                 enabled: true
             # Kernel threads and processes exiting mid-scrape would log errors every scrape.
             mute_process_all_errors: true
@@ -410,6 +412,8 @@ data:
             statements:
               - merge_maps(resource.attributes, ExtractPatterns(resource.attributes["process.cgroup"], "pod(?P<tmp_pod_uid>[0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12})"), "upsert") where IsMatch(resource.attributes["process.cgroup"], "pod[0-9a-f]{8}[-_]")
               - merge_maps(resource.attributes, ExtractPatterns(resource.attributes["process.cgroup"], "(?P<tmp_container_id>[0-9a-f]{64})"), "upsert") where resource.attributes["tmp_pod_uid"] != nil and IsMatch(resource.attributes["process.cgroup"], "[0-9a-f]{64}")
+              - merge_maps(resource.attributes, ExtractPatterns(resource.attributes["process.linux.cgroup"], "pod(?P<tmp_pod_uid>[0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12})"), "upsert") where IsMatch(resource.attributes["process.linux.cgroup"], "pod[0-9a-f]{8}[-_]")
+              - merge_maps(resource.attributes, ExtractPatterns(resource.attributes["process.linux.cgroup"], "(?P<tmp_container_id>[0-9a-f]{64})"), "upsert") where resource.attributes["tmp_pod_uid"] != nil and IsMatch(resource.attributes["process.linux.cgroup"], "[0-9a-f]{64}")
               - set(resource.attributes["k8s.pod.uid"], resource.attributes["tmp_pod_uid"]) where resource.attributes["tmp_pod_uid"] != nil
               - replace_pattern(resource.attributes["k8s.pod.uid"], "_", "-") where resource.attributes["tmp_pod_uid"] != nil
               # Bare id, the key k8s_attributes uses for container-level metadata.
@@ -417,6 +421,7 @@ data:
               - delete_key(resource.attributes, "tmp_pod_uid")
               - delete_key(resource.attributes, "tmp_container_id")
               - delete_key(resource.attributes, "process.cgroup")
+              - delete_key(resource.attributes, "process.linux.cgroup")
       k8s_attributes/host_process:
         auth_type: serviceAccount
         passthrough: false
