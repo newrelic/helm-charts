@@ -1,0 +1,13 @@
+licenseKey: nr_license_key
+cluster: my-cluster
+fluentBit:
+  config:
+    format: native
+    native:
+      files:
+        extra.yaml: |
+          pipeline:
+            filters:
+              - name: grep
+                match: "*"
+                exclude: log lvl=debug*

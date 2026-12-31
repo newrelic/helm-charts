@@ -1,0 +1,145 @@
+suite: test native (YAML) fluent bit config
+templates:
+  - templates/configmap.yaml
+  - templates/daemonset.yaml
+release:
+  name: my-release
+  namespace: my-namespace
+set:
+  licenseKey: nr_license_key
+  cluster: my-cluster
+tests:
+  - it: legacy is the default and renders fluent-bit.conf
+    template: templates/configmap.yaml
+    asserts:
+      - isNotNull:
+          path: data["fluent-bit.conf"]
+      - isNull:
+          path: data["fluent-bit.yaml"]
+  - it: legacy daemonset uses fluent-bit.conf
+    template: templates/daemonset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command[2]
+          value: /fluent-bit/etc/fluent-bit.conf
+  - it: native renders fluent-bit.yaml and no classic file
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+    asserts:
+      - isNotNull:
+          path: data["fluent-bit.yaml"]
+      - isNull:
+          path: data["fluent-bit.conf"]
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "name: newrelic"
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "licensekey: \\$\\{LICENSE_KEY\\}"
+  - it: native daemonset uses fluent-bit.yaml
+    template: templates/daemonset.yaml
+    set:
+      fluentBit.config.format: native
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command[2]
+          value: /fluent-bit/etc/fluent-bit.yaml
+  - it: native includes the customer files and mounts them in the configmap
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.config.native.files:
+        extra.yaml: |
+          pipeline: {}
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "includes:\\n- extra.yaml"
+      - isNotNull:
+          path: data["extra.yaml"]
+  - it: native without files has no includes
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+    asserts:
+      - notMatchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "includes:"
+  - it: native service keys can be overridden
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.config.native.service.flush: 5
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "flush: 5"
+  - it: native lowDataMode uses the allowlist and nest filters
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      lowDataMode: true
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "name: nest"
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "allowlist_key"
+  - it: native advanced metrics add the prometheus pipeline
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.fluentBitMetrics: advanced
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.yaml"]
+          pattern: "name: prometheus_remote_write"
+  - it: fails on an unknown format
+    template: templates/daemonset.yaml
+    set:
+      fluentBit.config.format: yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "must be 'legacy' or 'native'"
+  - it: fails when native is mixed with classic extra config
+    template: templates/daemonset.yaml
+    set:
+      fluentBit.config.format: native
+      fluentBit.config.extraFilters: "[FILTER]\n    Name grep"
+    asserts:
+      - failedTemplate:
+          errorPattern: "classic config and is ignored in native mode"
+  - it: fails when native is used with Windows
+    template: templates/daemonset.yaml
+    set:
+      fluentBit.config.format: native
+      enableWindows: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "not supported on Windows"
+  - it: fails when the image is older than 2.2.0
+    template: templates/daemonset.yaml
+    set:
+      fluentBit.config.format: native
+      image.tag: v2.1.0
+    asserts:
+      - failedTemplate:
+          errorPattern: "image >= 2.2.0"
+  - it: accepts the minimum image 2.2.0
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      image.tag: 2.2.0
+    asserts:
+      - isNotNull:
+          path: data["fluent-bit.yaml"]
+  - it: does not fail on a non-semver image tag
+    template: templates/configmap.yaml
+    set:
+      fluentBit.config.format: native
+      image.tag: latest
+    asserts:
+      - isNotNull:
+          path: data["fluent-bit.yaml"]

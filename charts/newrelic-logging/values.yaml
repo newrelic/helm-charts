@@ -109,6 +109,27 @@ fluentBit:
   # and parsers.conf (parsers). The configuration below is not configured for lowDataMode and will
   # send all attributes.  If custom configuration is required, update these variables.
   config:
+    # Config format: `legacy` (classic .conf, default) or `native` (Fluent Bit YAML).
+    # In native mode the newrelic output options must be lowercase (licensekey, lowdatamode, sendmetrics, ...).
+    # Native needs the newrelic-fluentbit-output image >= 2.2.0 (Fluent Bit 3.2) and is not supported on Windows yet.
+    # In native mode the chart generates fluent-bit.yaml with the default pipeline (service, tail input,
+    # kubernetes and record_modifier filters, New Relic output). The classic `service`, `inputs`, `filters`,
+    # `lowDataModeFilters` and `outputs` below are not used, and setting `extraInputs`, `extraFilters`,
+    # `extraOutputs` or `parsers` fails the render.
+    format: legacy
+    native:
+      # Keys merged over the default `service:` section.
+      service: {}
+      # Your own Fluent Bit YAML files, as file name -> content. They are mounted next to
+      # fluent-bit.yaml and listed under its `includes:`. Only one `service:` section is allowed overall.
+      files: {}
+      # files:
+      #   extra.yaml: |
+      #     pipeline:
+      #       filters:
+      #         - name: grep
+      #           match: "*"
+      #           exclude: log lvl=debug*
     # Note that Prometheus metric collection needs the HTTP server to be online at port 2020 (see fluentBit.config.metricInstrumentation)
     service: |
       [SERVICE]
