@@ -173,9 +173,18 @@ allDataFilters:
 # -- APM data filters configuration
 # Configure filters to drop ebpf APM data based on config provided
 apmDataFilters:
+  # -- List of Kubernetes namespaces for which APM data should be dropped.
+  dropNamespaces: []
+  # -- List of Kubernetes namespaces for which APM data should be kept. When set, only these namespaces are kept;
+  # takes precedence over dropNamespaces.
+  keepNamespaces: []
   # -- Pod labels to match for filtering APM data. Empty map means no label-based filtering
   # Example: dropPodLabels: { "app": "frontend", "env": "production" }
   dropPodLabels: {}
+  # -- Pod labels to match for keeping APM data. Empty map means no label-based filtering
+  # Example: keepPodLabels: { "app": "frontend", "env": "production" }
+  # When set, only pods with a matching label are kept; takes precedence over dropPodLabels.
+  keepPodLabels: {}
   # -- List of entity names to drop ebpf APM data for
   dropEntityName: []
   # -- List of entity names to always keep APM data. By default all entities are kept/enabled
@@ -187,12 +196,65 @@ apmDataFilters:
 # -- Network metrics Data filter / TCP stats filters
 # Configure filters to drop/keep Network metrics data based on config provided
 networkMetricsDataFilter:
+  # -- List of Kubernetes namespaces for which Network metrics data should be dropped.
+  dropNamespaces: []
+  # -- List of Kubernetes namespaces for which Network metrics data should be kept. When set, only these namespaces are kept;
+  # takes precedence over dropNamespaces.
+  keepNamespaces: []
   # -- Pod labels to match for filtering Network metrics data. Empty map means no label-based filtering
   # Example: dropPodLabels: { "app": "frontend", "env": "production" }
   dropPodLabels: {}
+  # -- Pod labels to match for keeping Network metrics data. Empty map means no label-based filtering
+  # Example: keepPodLabels: { "app": "frontend", "env": "production" }
+  # When set, only pods with a matching label are kept; takes precedence over dropPodLabels.
+  keepPodLabels: {}
   # -- List of entity names to drop Network metrics data for
   dropEntityName: []
   # -- List of entity names to always keep Network metrics data. By default all entities are kept/enabled
+  # -- This config bypasses dropEntityName filter.
+  keepEntityName: []
+
+# -- Infra data filter
+# Configure filters to drop/keep infra (NRDOT) data per entity. The agent publishes the result as
+# `infra_reporting` on its entity endpoint; it is false when REPORT_INFRA is false.
+infraDataFilter:
+  # -- List of Kubernetes namespaces for which infra data should be dropped.
+  dropNamespaces: []
+  # -- List of Kubernetes namespaces for which infra data should be kept. When set, only these namespaces are kept;
+  # takes precedence over dropNamespaces.
+  keepNamespaces: []
+  # -- Pod labels to match for filtering infra data. Empty map means no label-based filtering
+  # Example: dropPodLabels: { "app": "frontend", "env": "production" }
+  dropPodLabels: {}
+  # -- Pod labels to match for keeping infra data. Empty map means no label-based filtering
+  # Example: keepPodLabels: { "app": "frontend", "env": "production" }
+  # When set, only pods with a matching label are kept; takes precedence over dropPodLabels.
+  keepPodLabels: {}
+  # -- List of entity names to drop infra data for
+  dropEntityName: []
+  # -- List of entity names to always keep infra data. By default all entities are kept/enabled
+  # -- This config bypasses dropEntityName filter.
+  keepEntityName: []
+
+# -- Profiler data filter
+# Configure filters to drop/keep profiler data per entity. The agent publishes the result as
+# `profiler_reporting` on its entity endpoint.
+profilerDataFilter:
+  # -- List of Kubernetes namespaces for which profiler data should be dropped.
+  dropNamespaces: []
+  # -- List of Kubernetes namespaces for which profiler data should be kept. When set, only these namespaces are kept;
+  # takes precedence over dropNamespaces.
+  keepNamespaces: []
+  # -- Pod labels to match for filtering profiler data. Empty map means no label-based filtering
+  # Example: dropPodLabels: { "app": "frontend", "env": "production" }
+  dropPodLabels: {}
+  # -- Pod labels to match for keeping profiler data. Empty map means no label-based filtering
+  # Example: keepPodLabels: { "app": "frontend", "env": "production" }
+  # When set, only pods with a matching label are kept; takes precedence over dropPodLabels.
+  keepPodLabels: {}
+  # -- List of entity names to drop profiler data for
+  dropEntityName: []
+  # -- List of entity names to always keep profiler data. By default all entities are kept/enabled
   # -- This config bypasses dropEntityName filter.
   keepEntityName: []
 

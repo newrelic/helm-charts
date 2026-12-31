@@ -340,9 +340,17 @@ spec:
           {{- if .Values.apmDataFilters }}
           - name: DROP_APM_DATA_FOR_APM_AGENT_ENABLED_ENTITY
             value: "{{ if hasKey .Values.apmDataFilters "dropEapmForApmEnabledEntity" }}{{ .Values.apmDataFilters.dropEapmForApmEnabledEntity }}{{ else if hasKey .Values.apmDataFilters "apmAgentEnabledEntity" }}{{ .Values.apmDataFilters.apmAgentEnabledEntity }}{{ else }}true{{ end }}"
+          - name: DROP_APM_DATA_FOR_NAMESPACES
+            value: "{{ .Values.apmDataFilters.dropNamespaces | join "," }}"
+          - name: KEEP_APM_DATA_FOR_NAMESPACES
+            value: "{{ .Values.apmDataFilters.keepNamespaces | join "," }}"
           {{- if .Values.apmDataFilters.dropPodLabels }}
           - name: DROP_APM_DATA_FOR_POD_LABELS
             value: "{{ range $key, $value := .Values.apmDataFilters.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.apmDataFilters.keepPodLabels }}
+          - name: KEEP_APM_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.apmDataFilters.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
           {{- end }}
           - name: DROP_APM_DATA_FOR_ENTITY_NAME
             value: "{{ .Values.apmDataFilters.dropEntityName | join "," }}"
@@ -354,14 +362,62 @@ spec:
 
           # Network metrics data filtering configuration
           {{- if .Values.networkMetricsDataFilter }}
+          - name: DROP_NETWORK_METRICS_DATA_FOR_NAMESPACES
+            value: "{{ .Values.networkMetricsDataFilter.dropNamespaces | join "," }}"
+          - name: KEEP_NETWORK_METRICS_DATA_FOR_NAMESPACES
+            value: "{{ .Values.networkMetricsDataFilter.keepNamespaces | join "," }}"
           {{- if .Values.networkMetricsDataFilter.dropPodLabels }}
           - name: DROP_NETWORK_METRICS_DATA_FOR_POD_LABELS
             value: "{{ range $key, $value := .Values.networkMetricsDataFilter.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.networkMetricsDataFilter.keepPodLabels }}
+          - name: KEEP_NETWORK_METRICS_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.networkMetricsDataFilter.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
           {{- end }}
           - name: DROP_NETWORK_METRICS_DATA_FOR_ENTITY_NAME
             value: "{{ .Values.networkMetricsDataFilter.dropEntityName | join "," }}"
           - name: KEEP_NETWORK_METRICS_DATA_FOR_ENTITY_NAME
             value: "{{ .Values.networkMetricsDataFilter.keepEntityName | join "," }}"
+          {{- end }}
+
+          # Infra data filtering configuration
+          {{- if .Values.infraDataFilter }}
+          - name: DROP_INFRA_DATA_FOR_NAMESPACES
+            value: "{{ .Values.infraDataFilter.dropNamespaces | join "," }}"
+          - name: KEEP_INFRA_DATA_FOR_NAMESPACES
+            value: "{{ .Values.infraDataFilter.keepNamespaces | join "," }}"
+          {{- if .Values.infraDataFilter.dropPodLabels }}
+          - name: DROP_INFRA_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.infraDataFilter.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.infraDataFilter.keepPodLabels }}
+          - name: KEEP_INFRA_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.infraDataFilter.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          - name: DROP_INFRA_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.infraDataFilter.dropEntityName | join "," }}"
+          - name: KEEP_INFRA_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.infraDataFilter.keepEntityName | join "," }}"
+          {{- end }}
+
+          # Profiler data filtering configuration
+          {{- if .Values.profilerDataFilter }}
+          - name: DROP_PROFILER_DATA_FOR_NAMESPACES
+            value: "{{ .Values.profilerDataFilter.dropNamespaces | join "," }}"
+          - name: KEEP_PROFILER_DATA_FOR_NAMESPACES
+            value: "{{ .Values.profilerDataFilter.keepNamespaces | join "," }}"
+          {{- if .Values.profilerDataFilter.dropPodLabels }}
+          - name: DROP_PROFILER_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.profilerDataFilter.dropPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          {{- if .Values.profilerDataFilter.keepPodLabels }}
+          - name: KEEP_PROFILER_DATA_FOR_POD_LABELS
+            value: "{{ range $key, $value := .Values.profilerDataFilter.keepPodLabels }}{{ $key }}={{ $value }},{{ end }}"
+          {{- end }}
+          - name: DROP_PROFILER_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.profilerDataFilter.dropEntityName | join "," }}"
+          - name: KEEP_PROFILER_DATA_FOR_ENTITY_NAME
+            value: "{{ .Values.profilerDataFilter.keepEntityName | join "," }}"
           {{- end }}
 
           # Log data filtering configuration
