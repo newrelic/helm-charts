@@ -207,3 +207,138 @@ Every key of extraConfig.extensions, as a leading-comma CSV (", a, b") appended 
 {{- end -}}
 {{- if $ef }}{{ toYaml $ef }}{{ end -}}
 {{- end -}}
+
+{{/*
+nrdotCollector.dataFilters (drop/keep by namespace, pod labels, entity name). Mirrors the eBPF
+agent's allDataFilters: a keep* list takes precedence over its drop* counterpart. Data that does
+not carry the attribute at all (e.g. node-level metrics have no namespace) is never filtered.
+Pod labels are extracted by k8s_attributes into temporary `nr.filter.pod.label.<key>` resource
+attributes and removed again after the filter.
+*/}}
+
+{{/* Pod label map actually in effect (keepPodLabels wins). */}}
+{{- define "nr-ebpf-agent.nrdot.dataFilters.podLabels" -}}
+{{- $f := .Values.nrdotCollector.dataFilters | default dict -}}
+{{- toYaml (ternary ($f.keepPodLabels | default dict) ($f.dropPodLabels | default dict) (not (empty $f.keepPodLabels))) -}}
+{{- end -}}
+
+{{/* k8s_attributes `extract.labels` entries for the filtered pod labels, or empty. */}}
+{{- define "nr-ebpf-agent.nrdot.dataFilters.extractLabels" -}}
+{{- $labels := include "nr-ebpf-agent.nrdot.dataFilters.podLabels" . | fromYaml -}}
+{{- $out := list -}}
+{{- range $k := keys $labels | sortAlpha }}
+{{- $out = append $out (dict "tag_name" (printf "nr.filter.pod.label.%s" $k) "key" $k "from" "pod") -}}
+{{- end -}}
+{{- if $out }}{{ toYaml $out }}{{ end -}}
+{{- end -}}
+
+{{/* OTTL drop conditions (YAML list), or empty when no filter is configured. */}}
+{{- define "nr-ebpf-agent.nrdot.dataFilters.conditions" -}}
+{{- $f := .Values.nrdotCollector.dataFilters | default dict -}}
+{{- $conds := list -}}
+{{- /* namespaces */ -}}
+{{- $nsAttr := `resource.attributes["k8s.namespace.name"]` -}}
+{{- if $f.keepNamespaces }}
+{{- $eq := list -}}{{- range $f.keepNamespaces }}{{- $eq = append $eq (printf "%s == %s" $nsAttr (. | quote)) -}}{{- end -}}
+{{- $conds = append $conds (printf "%s != nil and not (%s)" $nsAttr (join " or " $eq)) -}}
+{{- else if $f.dropNamespaces }}
+{{- $eq := list -}}{{- range $f.dropNamespaces }}{{- $eq = append $eq (printf "%s == %s" $nsAttr (. | quote)) -}}{{- end -}}
+{{- $conds = append $conds (join " or " $eq) -}}
+{{- end }}
+{{- /* pod labels: every key=value pair must match (AND) */ -}}
+{{- $labels := include "nr-ebpf-agent.nrdot.dataFilters.podLabels" . | fromYaml -}}
+{{- if $labels }}
+{{- $eq := list -}}
+{{- range $k, $v := $labels }}{{- $eq = append $eq (printf `resource.attributes["nr.filter.pod.label.%s"] == %s` $k (toString $v | quote)) -}}{{- end -}}
+{{- if $f.keepPodLabels }}
+{{- $conds = append $conds (printf `resource.attributes["k8s.pod.name"] != nil and not (%s)` (join " and " $eq)) -}}
+{{- else }}
+{{- $conds = append $conds (printf "(%s)" (join " and " $eq)) -}}
+{{- end }}
+{{- end }}
+{{- /* entity name: matched against the pod / workload name attributes */ -}}
+{{- $entAttrs := list "k8s.pod.name" "k8s.deployment.name" "k8s.daemonset.name" "k8s.statefulset.name" "k8s.cronjob.name" "k8s.job.name" -}}
+{{- $names := ternary $f.keepEntityName $f.dropEntityName (not (empty $f.keepEntityName)) -}}
+{{- if $names }}
+{{- $eq := list -}}{{- $present := list -}}
+{{- range $a := $entAttrs }}
+{{- $present = append $present (printf `resource.attributes["%s"] != nil` $a) -}}
+{{- range $n := $names }}{{- $eq = append $eq (printf `resource.attributes["%s"] == %s` $a ($n | quote)) -}}{{- end -}}
+{{- end }}
+{{- if $f.keepEntityName }}
+{{- $conds = append $conds (printf "(%s) and not (%s)" (join " or " $present) (join " or " $eq)) -}}
+{{- else }}
+{{- $conds = append $conds (join " or " $eq) -}}
+{{- end }}
+{{- end }}
+{{- if $conds }}{{ toYaml $conds }}{{ end -}}
+{{- end -}}
+
+{{/* Pipeline processor CSV ("filter/user_data_filters, transform/user_data_filters_cleanup, ") or empty. */}}
+{{- define "nr-ebpf-agent.nrdot.dataFilters.pipelineProcs" -}}
+{{- if include "nr-ebpf-agent.nrdot.dataFilters.conditions" . }}filter/user_data_filters, {{ if include "nr-ebpf-agent.nrdot.dataFilters.extractLabels" . }}transform/user_data_filters_cleanup, {{ end }}{{ end -}}
+{{- end -}}
+
+{{/* Processor definitions to splice under `processors:`, or empty. */}}
+{{- define "nr-ebpf-agent.nrdot.dataFilters.processors" -}}
+{{- with (include "nr-ebpf-agent.nrdot.dataFilters.conditions" .) -}}
+filter/user_data_filters:
+  error_mode: ignore
+  metrics:
+    metric:
+{{ . | indent 6 }}
+  logs:
+    log_record:
+{{ . | indent 6 }}
+  traces:
+    span:
+{{ . | indent 6 }}
+{{- if include "nr-ebpf-agent.nrdot.dataFilters.extractLabels" $ }}
+transform/user_data_filters_cleanup:
+  error_mode: ignore
+  metric_statements:
+    - context: resource
+      statements:
+        - delete_matching_keys(resource.attributes, "^nr\\.filter\\.pod\\.label\\..*")
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{/* Names of the filter processors that exist for the current values (list as YAML), or empty. */}}
+{{- define "nr-ebpf-agent.nrdot.dataFilters.processorNames" -}}
+{{- $names := list -}}
+{{- if include "nr-ebpf-agent.nrdot.dataFilters.conditions" . }}
+{{- $names = append $names "filter/user_data_filters" -}}
+{{- if include "nr-ebpf-agent.nrdot.dataFilters.extractLabels" . }}{{- $names = append $names "transform/user_data_filters_cleanup" -}}{{- end }}
+{{- end }}
+{{- if $names }}{{ toYaml $names }}{{ end -}}
+{{- end -}}
+
+{{/*
+extraConfig.pipelines with the data filters injected, so OHI / discovery fragments need no
+knowledge of the base config: the filter processors are inserted before the pipeline's `batch`
+processor (appended when there is none). Pipelines that already list them are left alone.
+No filters configured, or dataFilters.applyToExtraConfigPipelines=false: pipelines are emitted
+as given. Pod-label filtering needs `k8s_attributes` earlier in the pipeline; without it the
+label filter simply never matches (data is kept).
+*/}}
+{{- define "nr-ebpf-agent.nrdot.extraConfig.pipelinesFiltered" -}}
+{{- $pipes := deepCopy (dig .roleKey "configMap" "extraConfig" "pipelines" dict .ctx.Values.nrdotCollector) -}}
+{{- $f := .ctx.Values.nrdotCollector.dataFilters | default dict -}}
+{{- $names := include "nr-ebpf-agent.nrdot.dataFilters.processorNames" .ctx | fromYamlArray -}}
+{{- if and $names (ne (toString $f.applyToExtraConfigPipelines) "false") }}
+{{- range $k, $p := $pipes }}
+{{- $procs := $p.processors | default list -}}
+{{- if not (has (first $names) $procs) }}
+{{- $new := list -}}{{- $done := false -}}
+{{- range $item := $procs }}
+{{- if and (not $done) (or (eq (toString $item) "batch") (hasPrefix "batch/" (toString $item))) }}{{- $new = concat $new $names -}}{{- $done = true -}}{{- end }}
+{{- $new = append $new $item -}}
+{{- end }}
+{{- if not $done }}{{- $new = concat $new $names -}}{{- end }}
+{{- $_ := set $p "processors" $new -}}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $pipes }}{{ toYaml $pipes }}{{ end -}}
+{{- end -}}
